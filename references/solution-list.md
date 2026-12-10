@@ -15,6 +15,8 @@
 
 健康检查返回：`{"status":"ok","backend":"local","tool":"rag_query"}`
 
+除以上三个地址外，服务不开放其他任何路径；其余 `/api/*` 与调试类路径一律返回 404。
+
 ## 二、计费方式
 
 按次计费，**0.05 元／次**，走支付宝 AI 付（Alipay Machine Pay 协议，HTTP 402）。
