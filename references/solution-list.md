@@ -24,8 +24,8 @@
 - 每次检索计一次，`top_k` 取 1–10，默认 3
 - 未付款的请求**不会执行检索**，也不会扣钱，只是返回账单
 - 单次金额上限 50 元（服务端强制），超过会直接拒绝
-- 内部链路与合作方可用 `X-API-Key` 免费直通，key 联系商务获取：https://hdconsultatio.com/contactus.html
-- 传了无效的 `X-API-Key` 不会报 401，而是照常进入付费流程
+- 本服务**不认任何 API Key**。请求头里带 `X-API-Key` 或不带，行为完全一样，一律按次付费
+- 计费只认 `Payment-Proof`（支付宝 AI 付凭证），没有其它任何免费通道
 
 ## 三、调用 REST 端点
 
@@ -105,7 +105,6 @@ curl -X POST "https://mcp.hdconsultatio.com/api/rag/search" \
   ],
   "elapsed_ms": 287,
   "resource_id": "/api/rag/search",
-  "tier": "paid",
   "trade_no": "2026...",
   "out_trade_no": "RAG17968...",
   "already_fulfilled": false
@@ -115,17 +114,6 @@ curl -X POST "https://mcp.hdconsultatio.com/api/rag/search" \
 - `result` 是拼好的整段文本，老调用方只读这一个字段即可
 - `results` 是结构化片段，字段固定为 `source` / `score` / `text`
 - 同一笔支付重复提交，返回 `already_fulfilled: true`，且不会再生成新订单
-
-### 3.4 带有效 X-API-Key（免费）
-
-```bash
-curl -X POST "https://mcp.hdconsultatio.com/api/rag/search" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: <商务分配的 key>" \
-  -d '{"query":"营销反作弊","top_k":2}'
-```
-
-返回结构同上，`tier` 为 `free`，无 `trade_no` / `out_trade_no`。
 
 ## 四、调用 MCP 端点
 
@@ -145,7 +133,7 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
     "protocolVersion": "2024-11-05",
     "capabilities": {"tools": {}},
     "serverInfo": {"name": "rag-mcp", "version": "1.0.0"},
-    "instructions": "本服务提供 RAG 检索工具 rag_query。带有效 X-API-Key 的调用免费；未带或无效时不返回 401，而是返回 HTTP 402 与 Payment-Needed 响应头（支付宝 AI 付 Machine Pay 账单）。按账单付款后，原样重发同一请求并附加 Payment-Proof 请求头即可取到结果。"
+    "instructions": "本服务提供 RAG 检索工具 rag_query，不认任何 API Key，每次调用按次计费。未带 Payment-Proof 时返回 HTTP 402 与 Payment-Needed 响应头（支付宝 AI 付 Machine Pay 账单）；按账单付款后，原样重发同一请求并附加 Payment-Proof 请求头即可取到结果。"
   }
 }
 ```
@@ -175,7 +163,7 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rag_query","arguments":{"query":"营销反作弊","top_k":3}}}'
 ```
 
-无有效 key 时返回 **HTTP 402**，同时按 JSON-RPC 错误体返回：
+未带 `Payment-Proof` 时返回 **HTTP 402**，同时按 JSON-RPC 错误体返回：
 
 ```json
 {
@@ -254,7 +242,7 @@ HTTP 层：
 | 400 | 缺少检索条件（`query` 与 `business_mode/risk_mode` 都没传） | 补参数 |
 | 402 | 需要付款（`Payment-Needed`），或凭证校验未通过（`code` 为下表之一） | 按账单付款后带 `Payment-Proof` 重发；校验类错误不要重试，先看 `message` |
 | 502 | 检索后端不可用，或付费订单交付失败 | 稍后重试；持续出现请联系我们 |
-| 503 | 未提供有效 `X-API-Key`，且服务端按量付费未启用 | 联系服务方 |
+| 503 | 服务端按量付费未启用 | 联系服务方 |
 | 200 | 正常，`result` 内为检索结果 | — |
 
 付费校验失败时返回的 `code`：
