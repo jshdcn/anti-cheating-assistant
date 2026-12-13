@@ -11,14 +11,24 @@ def main(params: dict):
 
     params: 包含
         business_name: 客户自定义的业务名称
-        business_step_infos: 标准 JSON 格式的业务流程
+        std_info: 标准 JSON 格式的业务流程，每步一个 dict，包含
+            step_no: 步骤序号
+            step_name: 步骤名称
+            carrier: 载体，1 信息流 / 2 资金流 / 3 服务流 / 4 物流
+            from_role: 发起方角色
+            to_role: 接收方角色
+            from_controllable: 发起方对该步骤是否可控
+            to_controllable: 接收方对该步骤是否可控
+            other_visible_roles: 该步骤除此之外的可见角色
+            from_multiple: 发起方是否多方
+            to_multiple: 接收方是否多方
 
     ret: 包含
-        business_name：客户自定义的业务名称
-        three_flow_graph：生成的业务三流图链接
-        three_flow_table：生成的业务三流表，Markdown格式
-        business_step_info：业务流程的详细信息
-        roles：业务流程中涉及的角色roles
+        business_name: 客户自定义的业务名称
+        three_flow_graph: 生成的业务三流图链接
+        three_flow_table: 生成的业务三流表，Markdown格式
+        business_step_info: 业务流程的详细信息
+        roles: 业务流程中涉及的角色roles
     """
     business_name = params['business_name']
     business_step_infos = params['std_info'] if isinstance(params['std_info'], list) else json.loads(params['std_info'])
