@@ -43,7 +43,7 @@ def main(params: dict):
     # 使用 flowchart 表示法，后续以 three_flow_table 为准构造图中的连线和标签
     graph_context = ["graph LR"]
     # three_flow_table 采用 Markdown 表格格式：标题行、分隔行、每个步骤的 C/V 标记。
-    # C 表示角色可控，V 表示角色可见。
+    # C 表示角色可控，V 表示角色仅可见。
     table_context = ["||步骤|载体|" + "|".join(roles) + "|", "|--|--|--|" + "--|" * length]
     value_context = []
     # 载体类型映射：
@@ -70,7 +70,6 @@ def main(params: dict):
         label = f"{step_no}.{carrier_table[carrier]}"
         graph_line = f'"{from_role}" -->|"{label}"| "{to_role}"'
         table_line = f"|{step_no}|{step_name}|{carrier_table[carrier]}|"
-        # 修复 value_line 中重复使用 to_controllable 的错误，最后一个字段应为 to_multiple
         value_line = f"('{business_name}',{step_no},'{step_name}',{carrier},'{from_role}','{to_role}',{str(from_controllable).lower()},{str(to_controllable).lower()},'{other_visible_role_string}',{str(from_multiple).lower()},{str(to_multiple).lower()})"
         
         for role in roles:
