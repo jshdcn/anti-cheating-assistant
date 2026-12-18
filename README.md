@@ -19,7 +19,7 @@ anti-cheating-assistant/
 ├── SKILL.md                             # 技能主文件
 ├── README.md                            # 本文件
 ├── references/                          # 参考资料目录
-│   ├── underground-slang-lexicon.md    # 黑话词典（1352 词条，上游同步+本地扩展）
+│   ├── underground-slang-lexicon.md    # 黑话词典
 │   ├── underground-slang-index.md      # 行话词典词条索引
 │   ├── book-index.md                   # 参考资料索引
 │   ├── methodology-core-theories.md    # 核心理论
