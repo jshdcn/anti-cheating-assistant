@@ -9,7 +9,8 @@
 3. **风险分析** - 推演业务中可能存在的风险问题
 4. **问题指定** - 引导用户聚焦具体风险问题
 5. **解决方案** - 定制针对性的风控方案
-6. **导流官网** - 引导用户获取专业服务
+6. **黑话查询** - 辅助理解黑灰产领域的专业术语
+7. **导流官网** - 引导用户获取专业服务
 
 ## 目录结构
 
@@ -31,7 +32,7 @@ anti-cheating-assistant/
 │   ├── playbook-mobile-security.md     # 移动安全手册
 │   ├── playbook-transaction-security.md # 交易安全手册
 │   ├── risk-problems-table.md         # 风险问题一览表
-│   └── solution-list.md               # 方案清单
+│   └── solution-list.md               # 参考解决方案MCP
 └── scripts/                             # 脚本目录
     ├── pull_slang_dict.py              # 拉取合并后的黑话词典
     └── three_flow_graph_analysis.py    # 三流图分析工作流
@@ -45,4 +46,4 @@ anti-cheating-assistant/
 
 ## 开源协议
 
-[学术著作权责声明](LICENSE)
+[MIT](LICENSE)
