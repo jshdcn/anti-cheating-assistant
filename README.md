@@ -1,6 +1,6 @@
-# 风控助手 (Anti Cheating Assistant)
+# 风控助手(Anti Cheating Assistant)
 
-一个专注于业务安全、风控、反作弊领域的 AI 助手技能。
+一个专注于业务安全、风控、反作弊领域的AI技能。
 
 ## 功能概述
 
@@ -21,9 +21,9 @@ anti-cheating-assistant/
 ├── README.md                            # 本文件
 ├── references/                          # 参考资料目录
 │   ├── underground-slang-lexicon.md    # 黑话词典
-│   ├── underground-slang-index.md      # 行话词典词条索引
-│   ├── book-index.md                   # 参考资料索引
-│   ├── methodology-core-theories.md    # 核心理论
+│   ├── underground-slang-index.md      # 黑话词典索引
+│   ├── book-index.md                   # 反作弊论索引
+│   ├── methodology-core-theories.md    # 反作弊核心理论
 │   ├── on-anti-cheating.md             # 反作弊论
 │   ├── playbook-account-security.md    # 账号安全手册
 │   ├── playbook-content-security.md    # 内容安全手册
