@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """从 jshdcn/underground-slang-lexicon 的 main 分支拉取 skill/*.md，
-并更新到本仓库的 references/。
+更新到本仓库的 references/，并同步刷新 SKILL.md 中的词条数与规模。
 
 用法：
   python3 scripts/pull_slang_dict.py            # 有更新才写盘
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import socket
 import sys
 import urllib.error
@@ -26,7 +27,10 @@ API = f"https://api.github.com/repos/{FORK}/commits/{REF}"
 RAW = f"https://raw.githubusercontent.com/{FORK}"
 ROOT = Path(__file__).resolve().parent.parent
 DEST = ROOT / "references"
+SKILL = ROOT / "SKILL.md"
 FILES = ["underground-slang-lexicon.md", "underground-slang-index.md"]
+# SKILL.md 中词典规模的硬编码位置，随词典同步一并刷新
+SKILL_SIZE_PATTERN = re.compile(r"（黑灰产行话词典，\d+词条/约\d+KB）")
 
 
 def fetch(url: str) -> bytes:
@@ -57,6 +61,13 @@ def latest_commit() -> str:
     return sha
 
 
+def lexicon_stats(data: bytes) -> tuple[int, int]:
+    text = data.decode("utf-8")
+    match = re.search(r"词条合计：\*\*(\d+)\*\*", text)
+    count = int(match.group(1)) if match else text.count("\n### ")
+    return count, len(data) // 1024
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="拉取合并后的黑话词典")
     ap.add_argument("--force", action="store_true", help="忽略内容比较，强制重写")
@@ -78,23 +89,38 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{exc}\n（请确认 {sha[:10]} 中包含已构建的 skill 词典文件）", file=sys.stderr)
         return 1
 
-    stale = [
-        name for name, data in downloaded.items()
-        if args.force or not (DEST / name).exists() or (DEST / name).read_bytes() != data
-    ]
+    count, size_kib = lexicon_stats(downloaded[FILES[0]])
 
-    if not stale:
+    ref_stale = {
+        name: data for name, data in downloaded.items()
+        if args.force or not (DEST / name).exists() or (DEST / name).read_bytes() != data
+    }
+
+    skill_new: bytes | None = None
+    if SKILL.exists():
+        skill_text = SKILL.read_text(encoding="utf-8")
+        if SKILL_SIZE_PATTERN.search(skill_text):
+            replacement = f"（黑灰产行话词典，{count}词条/约{size_kib}KB）"
+            skill_new = SKILL_SIZE_PATTERN.sub(replacement, skill_text).encode("utf-8")
+    skill_stale = skill_new is not None and (
+        args.force or SKILL.read_bytes() != skill_new
+    )
+
+    if not ref_stale and not skill_stale:
         print(f"已是最新（词典仓库 commit {sha[:10]}）")
         return 0
     if args.check:
-        print(f"有更新：{', '.join(stale)}（词典仓库 commit {sha[:10]}）")
+        changed = list(ref_stale) + (["SKILL.md"] if skill_stale else [])
+        print(f"有更新：{', '.join(changed)}（词典仓库 commit {sha[:10]}）")
         return 2
 
     DEST.mkdir(parents=True, exist_ok=True)
-    for name in stale:
-        data = downloaded[name]
+    for name, data in ref_stale.items():
         (DEST / name).write_bytes(data)
         print(f"  更新 {name}（{len(data) // 1024}KB）")
+    if skill_stale:
+        SKILL.write_bytes(skill_new)
+        print(f"  更新 SKILL.md（{count} 词条 / 约 {size_kib}KB）")
 
     print(f"完成：词典仓库 commit {sha[:10]}")
     return 0
