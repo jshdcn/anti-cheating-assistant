@@ -202,5 +202,4 @@ Playbook 信息不足、需引用原书完整论证时，按[references/book-ind
 3. **L2 索引层**：`references/underground-slang-index.md`与`references/book-index.md`。本层是原文层的索引，不单独使用。在蒸馏层信息不足时，先读`references/book-index.md`定位行区间，再用offset/limit读取目标区间。遇到不理解的黑灰产行话时，先查`references/underground-slang-index.md`判存在，再grep定位、只读命中块。
 4. **L3 原文层**：`references/on-anti-cheating.md`（《反作弊论》原书，1984行/约185KiB）与`references/underground-slang-lexicon.md`（黑灰产行话词典，1352词条/约367KB），当对应索引文件决定读取时，按需提取原文内容。
 
-3. L2 定位层：`references/on-anti-cheating.md`（《反作弊论》原书）、`references/underground-slang-lexicon.md`（黑灰产行话词典）、references/book-index.md。该层永不整读：原书先读 book-index.md 定位行区间，再用 offset/limit 读取目标区间，单次不超过 200 行；索引命中后，用 Grep 在词典中定位词条，只读命中块。
-分层依据是资料形态与读取方式：L0 常驻；L1 为按需读取或检索的方法、规则与索引；L2 为需先定位再读片段的原书和全量词表。Grep 按路径检索命中行，不需要先把整份文件读入上下文。
+分层依据是资料形态与读取方式：L0常驻；L1为按需读取或检索的方法、规则；L2与L3为需先定位再读片段的原书和全量词表，可按路径检索命中行，不需要先把整份文件读入上下文。
