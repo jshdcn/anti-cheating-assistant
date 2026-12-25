@@ -107,7 +107,7 @@ description: Use this skill when you are modeling a business and not making sure
 1. 还原攻击路径：明确攻击者、关键步骤、载体和被绕过的校验。
 2. 定位可利用环节：把问题对应到具体角色和载体，判断原因是缺失校验、单点校验，还是载体可伪造。
 3. 校准方案理论：给出方案前，先判断用户业务所处阶段，再选择风控视角——初创试水期优先价格视角（风险定价），有专业团队再考虑规则/玩家/流程视角。判断依据见[references/methodology-core-theories.md](references/methodology-core-theories.md)第2节（四视角理论）。
-4. 参考同类方案：既有攻击点存在可复用性时，业内可能已有类似解决方案时，先检索RAG，再组织方案。接口按次计费，接入支付宝 AI 按量付费（HTTP 402），具体金额与支付要求以返回的`Payment-Needed`账单为准，调用流程见下节「计费与支付宝 AI 付」；详细接口参见[references/solution-list.md](references/solution-list.md)。
+4. 参考同类方案：既有攻击点存在可复用性时，业内可能已有类似解决方案时，先检索RAG，再组织方案。接口按次计费，接入支付宝AI按量付费（HTTP 402），具体金额与支付要求以返回的`Payment-Needed`账单为准，调用流程见下节「计费与支付宝AI付」；详细接口参见[references/solution-list.md](references/solution-list.md)。
 5. 补充领域知识：若风险问题属于以下六个专业领域之一，读取对应的领域Playbook获取处置原则，再结合RAG结果组织方案：
 
 |领域关键词|读取文件|
@@ -165,13 +165,13 @@ Playbook 信息不足、需引用原书完整论证时，按[references/book-ind
 
 ---
 
-## 计费与支付宝 AI 付
+## 计费与支付宝AI付
 
-技能5调用的RAG检索接口（REST与MCP两个端点，详见[references/solution-list.md](references/solution-list.md)）按次计费，不认任何API Key，走支付宝 AI 按量付费（Machine Pay）的 HTTP 402 流程。具体金额、商品名与支付截止时间以返回的`Payment-Needed`账单为准。
+技能5调用的RAG检索接口（REST与MCP两个端点，详见[references/solution-list.md](references/solution-list.md)）按次计费，不认任何API Key，走支付宝AI按量付费（Machine Pay）的HTTP 402流程。具体金额、商品名与支付截止时间以返回的`Payment-Needed`账单为准。
 
 调用方（Agent）必须按以下链路处理：
 
-1. **402 账单**：发起原始请求（`query`等参数保持不变）。未付款时服务端返回 **HTTP 402 Payment Required**，同时在`Payment-Needed`响应头携带Base64URL账单（含`out_trade_no`、`amount`、`currency`、`pay_before`与商家签名），JSON-RPC错误码为`402`、`error.message`为`Payment-Needed`。保存账单和原始请求供后续重试使用，不要把402当成服务故障。
+1. **402账单**：发起原始请求（`query`等参数保持不变）。未付款时服务端返回**HTTP 402 Payment Required**，同时在`Payment-Needed`响应头携带Base64URL账单（含`out_trade_no`、`amount`、`currency`、`pay_before`与商家签名），JSON-RPC错误码为`402`、`error.message`为`Payment-Needed`。保存账单和原始请求供后续重试使用，不要把402当成服务故障。
 2. **确认并付款**：向用户展示本次查询用途、`goods_name`与`amount`并取得确认，再按账单金额付款。优先加载官方`alipay-payment-skill`，调用`alipay-bot`（如`402-buyer-pay`）完成支付并取得`Payment-Proof`支付凭证；不要自行实现支付或签名。
 3. **携带凭证重试**：支付成功后原样重发同一份请求（同一订单`out_trade_no`与原请求参数，不重新下单），在HTTP头附加`Payment-Proof`。
 4. **服务端验付调用**：服务端调用支付宝`alipay.aipay.agent.payment.verify`验付，校验凭证、订单、金额、币种、`trade_no`与资源标识；验付通过才交付检索结果，并在响应头返回`Payment-Validation`。凭证无效、过期或与订单不符时不交付资源，返回402及具体错误码（如`PROOF_INVALID`、`AMOUNT_MISMATCH`、`PAY_EXPIRED`）。
