@@ -112,21 +112,21 @@ curl -X POST "https://mcp.hdconsultatio.com/api/rag/search" \
 
 ## 四、调用 MCP 端点
 
-MCP 端点遵循 **MCP 2026-07-28** 规范：协议无状态，没有 `initialize` 握手，也没有 `Mcp-Session-Id`；每个请求自带协议版本、客户端身份与能力。
+MCP端点遵循 **MCP 2026-07-28** 规范：协议无状态，没有`initialize`握手，也没有`Mcp-Session-Id`；每个请求自带协议版本、客户端身份与能力。
 
 ### 4.1 请求约定
 
-每个发往 `https://mcp.hdconsultatio.com/mcp` 的 POST 请求都要带：
+每个发往`https://mcp.hdconsultatio.com/mcp`的POST请求都要带：
 
-| HTTP 头 | 值 |
+| HTTP头 | 值 |
 |---|---|
 | `Content-Type` | `application/json` |
 | `Accept` | `application/json, text/event-stream` |
 | `MCP-Protocol-Version` | `2026-07-28` |
-| `Mcp-Method` | JSON-RPC `method`（如 `server/discover`、`tools/list`、`tools/call`） |
-| `Mcp-Name` | 仅 `tools/call` 需要：工具名（`rag_query`） |
+| `Mcp-Method` | JSON-RPC `method`（如`server/discover`、`tools/list`、`tools/call`） |
+| `Mcp-Name` | 仅`tools/call`需要：工具名（`rag_query`） |
 
-请求体的 `params._meta` 里带三项：
+请求体的`params._meta`里带三项：
 
 ```json
 {
@@ -136,11 +136,11 @@ MCP 端点遵循 **MCP 2026-07-28** 规范：协议无状态，没有 `initializ
 }
 ```
 
-老客户端发 `initialize` 时，服务端仍按旧协议（`2024-11-05`）兼容应答；新接入一律按上面的 2026-07-28 写法。
+老客户端发`initialize`时，服务端仍按旧协议（`2024-11-05`）兼容应答；新接入一律按上面的2026-07-28写法。
 
 ### 4.2 发现服务（可选）
 
-`server/discover` 返回支持的协议版本、能力、说明和服务器信息；不调它也可以直接发 `tools/list` / `tools/call`。
+`server/discover`返回支持的协议版本、能力、说明和服务器信息；不调它也可以直接发`tools/list` / `tools/call`。
 
 ```bash
 curl -s -X POST https://mcp.hdconsultatio.com/mcp \
@@ -151,7 +151,7 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
-返回里的 `instructions` 直接写明付费机制：
+返回里的`instructions`直接写明付费机制：
 
 ```json
 {
@@ -180,14 +180,14 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
-只有 `rag_query` 一个工具（`tools/list` 结果带 `ttlMs`、`cacheScope`，可按缓存提示复用）：
+只有`rag_query`一个工具（`tools/list`结果带`ttlMs`、`cacheScope`，可按缓存提示复用）：
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `query` | string | ✅ | 检索问题或关键词 |
-| `top_k` | integer | — | 返回片段数，1–10，默认 3 |
+| `top_k` | integer | — | 返回片段数，1–10，默认3 |
 
-（历史上的 `rag_search` 工具已下线，调用会得到 `-32601` 并提示改用 `rag_query`。）
+（历史上的`rag_search`工具已下线，调用会得到`-32601`并提示改用`rag_query`。）
 
 ### 4.4 调用
 
@@ -201,7 +201,7 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rag_query","arguments":{"query":"营销反作弊","top_k":3},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"curl","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
-未带 `Payment-Proof` 时返回 **HTTP 402**，同时按 JSON-RPC 错误体返回（`error.code` 为 `40201`）：
+未带`Payment-Proof`时返回 **HTTP 402**，同时按JSON-RPC错误体返回（`error.code`为`40201`）：
 
 ```json
 {
@@ -220,15 +220,15 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
 }
 ```
 
-`error.data` 与 REST 端点的 402 响应体完全一致，付款后带 `Payment-Proof` 重发同一份 JSON-RPC 请求体即可（请求头保持上面的 `MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name`）。
+`error.data`与REST端点的402响应体完全一致，付款后带`Payment-Proof`重发同一份JSON-RPC请求体即可（请求头保持上面的`MCP-Protocol-Version`、`Mcp-Method`、`Mcp-Name`）。
 
-带了 `Payment-Proof` 但校验未通过时，同样是 HTTP 402、`error.code` 为 `40201`，形态变成：
+带了`Payment-Proof`但校验未通过时，同样是HTTP 402、`error.code`为`40201`，形态变成：
 
 ```json
 {"jsonrpc":"2.0","id":1,"error":{"code":40201,"message":"PROOF_INVALID","data":{"detail":"Payment-Proof 解码失败: ..."}}}
 ```
 
-`message` 是 §六 里的错误码，`data.detail` 是具体原因。这类错误不要原样重试，先按 `detail` 修正凭证或参数。
+`message`是 §六 里的错误码，`data.detail`是具体原因。这类错误不要原样重试，先按`detail`修正凭证或参数。
 
 付费成功时：
 
@@ -236,7 +236,7 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
 {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"query\":\"...\",\"top_k\":3,\"results\":[...]}"}]}}
 ```
 
-`result.content[0].text` 是 JSON 字符串，需再解析一次。
+`result.content[0].text`是JSON字符串，需再解析一次。
 
 ## 五、402 与 Payment-Needed 详解
 
@@ -303,7 +303,7 @@ HTTP 层：
 
 ## 七、给调用方 Agent 的建议
 
-- 先调 `server/discover` 读 `instructions`，再决定是否调用；不要假设免费（2026-07-28 没有 `initialize` 握手）
+- 先调`server/discover`读`instructions`，再决定是否调用；不要假设免费（2026-07-28没有`initialize`握手）
 - 收到 402 时，把 `amount` 与 `goods_name` 告知用户，或按 `payment.flow` 走自动支付
 - 不要把 402 当作"服务不可用"上报给用户，它是正常的计费握手
 - 不要拿同一笔订单的 `Payment-Proof` 去请求不同 `resource_id`，会得到 `RESOURCE_ID_MISMATCH`
