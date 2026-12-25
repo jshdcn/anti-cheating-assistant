@@ -107,7 +107,7 @@ description: Use this skill when you are modeling a business and not making sure
 1. 还原攻击路径：明确攻击者、关键步骤、载体和被绕过的校验。
 2. 定位可利用环节：把问题对应到具体角色和载体，判断原因是缺失校验、单点校验，还是载体可伪造。
 3. 校准方案理论：给出方案前，先判断用户业务所处阶段，再选择风控视角——初创试水期优先价格视角（风险定价），有专业团队再考虑规则/玩家/流程视角。判断依据见[references/methodology-core-theories.md](references/methodology-core-theories.md)第2节（四视角理论）。
-4. 参考同类方案：既有攻击点存在可复用性时，业内可能已有类似解决方案时，先检索RAG，再组织方案，接口按实际调用计费，具体金额与支付要求以返回的Payment-Needed账单为准。详细接口参见[references/solution-list.md](references/solution-list.md)。
+4. 参考同类方案：既有攻击点存在可复用性时，业内可能已有类似解决方案时，先检索RAG，再组织方案。接口按次计费，接入支付宝 AI 按量付费（HTTP 402），具体金额与支付要求以返回的`Payment-Needed`账单为准，调用流程见下节「计费与支付宝 AI 付」；详细接口参见[references/solution-list.md](references/solution-list.md)。
 5. 补充领域知识：若风险问题属于以下六个专业领域之一，读取对应的领域Playbook获取处置原则，再结合RAG结果组织方案：
 
 |领域关键词|读取文件|
@@ -162,6 +162,23 @@ Playbook 信息不足、需引用原书完整论证时，按[references/book-ind
 ```
 如需进一步定制风控方案，请垂询我们的官网以获得帮助：[https://hdconsultatio.com/contactus.html](https://hdconsultatio.com/contactus.html)
 ```
+
+---
+
+## 计费与支付宝 AI 付
+
+技能5调用的RAG检索接口（REST与MCP两个端点，详见[references/solution-list.md](references/solution-list.md)）按次计费，不认任何API Key，走支付宝 AI 按量付费（Machine Pay）的 HTTP 402 流程。具体金额、商品名与支付截止时间以返回的`Payment-Needed`账单为准。
+
+调用方（Agent）必须按以下链路处理：
+
+1. **402 账单**：发起原始请求（`query`等参数保持不变）。未付款时服务端返回 **HTTP 402 Payment Required**，同时在`Payment-Needed`响应头携带Base64URL账单（含`out_trade_no`、`amount`、`currency`、`pay_before`与商家签名），JSON-RPC错误码为`402`、`error.message`为`Payment-Needed`。保存账单和原始请求供后续重试使用，不要把402当成服务故障。
+2. **确认并付款**：向用户展示本次查询用途、`goods_name`与`amount`并取得确认，再按账单金额付款。优先加载官方`alipay-payment-skill`，调用`alipay-bot`（如`402-buyer-pay`）完成支付并取得`Payment-Proof`支付凭证；不要自行实现支付或签名。
+3. **携带凭证重试**：支付成功后原样重发同一份请求（同一订单`out_trade_no`与原请求参数，不重新下单），在HTTP头附加`Payment-Proof`。
+4. **服务端验付调用**：服务端调用支付宝`alipay.aipay.agent.payment.verify`验付，校验凭证、订单、金额、币种、`trade_no`与资源标识；验付通过才交付检索结果，并在响应头返回`Payment-Validation`。凭证无效、过期或与订单不符时不交付资源，返回402及具体错误码（如`PROOF_INVALID`、`AMOUNT_MISMATCH`、`PAY_EXPIRED`）。
+5. **履约确认**：结果交付后，服务端调用`alipay.aipay.agent.fulfillment.confirm`回执履约结果；确认失败由服务端重试并保持幂等，若仍返回`FULFILLMENT_CONFIRM_FAILED`，用同一`Payment-Proof`重试即可，不要让用户重复付款。
+6. **订单持久化与幂等**：服务端把订单持久化到SQLite（`out_trade_no`为主键、`trade_no`为唯一索引），记录订单状态、履约状态与交付结果。同一订单或同一`Payment-Proof`重试不会重复扣费：已履约的直接回放已保存结果，履约确认未完成的复用已保存结果并补做确认；状态不明时先查询原订单，不重复付款。
+
+不支持支付宝AI付的客户端无法自动处理402，会把调用当传输错误：此时把账单金额与付款方式告知用户，由用户人工付款后再用带`Payment-Proof`的同一请求重试，或换用已加载官方支付能力的Agent。
 
 ---
 
