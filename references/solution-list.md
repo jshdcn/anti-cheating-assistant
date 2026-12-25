@@ -3,7 +3,7 @@
 风控知识库对外检索服务。两个入口，同一套计费：
 
 - **REST 端点** `POST /api/rag/search` —— 对外主接口，服务器、脚本、任何 HTTP 客户端都能调
-- **MCP 端点** `POST /mcp` —— 供支持 MCP 协议的 Agent（Claude Desktop、Cursor、Hermes 等）发现并调用
+- **MCP 端点** `POST /mcp` —— 供支持 MCP 2026-07-28 无状态协议的 Agent（Claude Desktop、Cursor、Hermes 等）发现并调用；客户端需要能处理支付宝 AI 付的 HTTP 402
 
 ## 一、服务地址
 
@@ -112,33 +112,73 @@ curl -X POST "https://mcp.hdconsultatio.com/api/rag/search" \
 
 ## 四、调用 MCP 端点
 
-### 4.1 握手
+MCP 端点只支持 **MCP 2026-07-28 无状态协议**：没有 `initialize` 握手，也没有 `Mcp-Session-Id`；每个请求自带协议版本、客户端能力与身份，服务端不依赖之前的请求或连接。旧版 `initialize` 与不带 `_meta` 的请求会返回 `400`。
+
+### 4.1 每个请求的固定要求
+
+HTTP 头（缺失或不匹配按规范回 `400` + JSON-RPC `-32020`）：
+
+| 头 | 值 |
+|---|---|
+| `Content-Type` | `application/json` |
+| `Accept` | `application/json, text/event-stream` |
+| `MCP-Protocol-Version` | `2026-07-28`，必须与 body 里 `params._meta` 的版本一致 |
+| `Mcp-Method` | JSON-RPC 的 `method`，如 `server/discover`、`tools/list`、`tools/call` |
+| `Mcp-Name` | 仅 `tools/call` 必填，值为工具名 `rag_query` |
+
+JSON-RPC body 的 `params._meta`（必填，缺失回 `400` + `-32602`）：
+
+```json
+"_meta": {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": {"name": "your-agent", "version": "1.0"},
+  "io.modelcontextprotocol/clientCapabilities": {}
+}
+```
+
+- `protocolVersion` 只支持 `2026-07-28`；传其它版本回 `400` + `-32022`，`data.supported` 里列出支持的版本
+- `clientCapabilities` 必填，无特殊能力传 `{}` 即可
+- `clientInfo` 建议带，用于统计与排障
+- 每个请求独立处理，可以落在任意实例上；不需要保持同一连接
+
+### 4.2 发现服务（server/discover）
 
 ```bash
 curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: server/discover" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"your-agent","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
 返回里带 `instructions`，直接写明付费机制：
 
 ```json
 {
+  "jsonrpc": "2.0",
+  "id": 1,
   "result": {
-    "protocolVersion": "2024-11-05",
+    "resultType": "complete",
+    "supportedVersions": ["2026-07-28"],
     "capabilities": {"tools": {}},
-    "serverInfo": {"name": "rag-mcp", "version": "1.0.0"},
-    "instructions": "本服务提供 RAG 检索工具 rag_query，不认任何 API Key，每次调用按次计费。未带 Payment-Proof 时返回 HTTP 402 与 Payment-Needed 响应头（支付宝 AI 付 Machine Pay 账单）；按账单付款后，原样重发同一请求并附加 Payment-Proof 请求头即可取到结果。"
+    "instructions": "本服务提供 RAG 检索工具 rag_query，不认任何 API Key，每次调用按次计费。未带 Payment-Proof 时返回 HTTP 402 与 Payment-Needed 响应头（支付宝 AI 付 Machine Pay 账单）；按账单付款后，原样重发同一请求并附加 Payment-Proof 请求头即可取到结果。",
+    "ttlMs": 3600000,
+    "cacheScope": "public",
+    "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "rag-mcp", "version": "1.2.0"}}
   }
 }
 ```
 
-### 4.2 列出工具
+### 4.3 列出工具
 
 ```bash
 curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/list" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
 只有 `rag_query` 一个工具：
@@ -150,12 +190,16 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
 
 （历史上的 `rag_search` 工具已下线，调用会得到 `-32601` 并提示改用 `rag_query`。）
 
-### 4.3 调用
+### 4.4 调用
 
 ```bash
 curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rag_query","arguments":{"query":"营销反作弊","top_k":3}}}'
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "Mcp-Method: tools/call" \
+  -H "Mcp-Name: rag_query" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rag_query","arguments":{"query":"营销反作弊","top_k":3},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
 ```
 
 未带 `Payment-Proof` 时返回 **HTTP 402**，同时按 JSON-RPC 错误体返回：
@@ -165,7 +209,7 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
   "jsonrpc": "2.0",
   "id": 1,
   "error": {
-    "code": -32002,
+    "code": 402,
     "message": "Payment-Needed",
     "data": { "code": "Payment-Needed", "amount": "0.05", "currency": "CNY",
               "out_trade_no": "RAG17968...", "pay_before": "...",
@@ -177,23 +221,38 @@ curl -s -X POST https://mcp.hdconsultatio.com/mcp \
 }
 ```
 
-`error.data` 与 REST 端点的 402 响应体完全一致，付款后带 `Payment-Proof` 重发同一份 JSON-RPC 请求体即可。
+`error.code` 用正数 `402`（与 HTTP 状态码对应；MCP 只禁用了历史负数码 `-32002`，正数属于应用自定义区间）。`error.data` 与 REST 端点的 402 响应体完全一致，付款后带 `Payment-Proof` 重发同一份 JSON-RPC 请求体（`id` 与请求头保持不变）即可。
 
 带了 `Payment-Proof` 但校验未通过时，同样是 HTTP 402，形态变成：
 
 ```json
-{"jsonrpc":"2.0","id":1,"error":{"code":-32002,"message":"PROOF_INVALID","data":{"detail":"Payment-Proof 解码失败: ..."}}}
+{"jsonrpc":"2.0","id":1,"error":{"code":402,"message":"PROOF_INVALID","data":{"detail":"Payment-Proof 解码失败: ..."}}}
 ```
 
 `message` 是 §六 里的错误码，`data.detail` 是具体原因。这类错误不要原样重试，先按 `detail` 修正凭证或参数。
 
-付费成功时：
+付费成功时返回标准 `CallToolResult`，带 `resultType` 与 `serverInfo`：
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"query\":\"...\",\"top_k\":3,\"results\":[...]}"}]}}
+{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"{\"query\":\"...\",\"top_k\":3,\"results\":[...]}"}],"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"rag-mcp","version":"1.2.0"}}}}
 ```
 
 `result.content[0].text` 是 JSON 字符串，需再解析一次。
+
+### 4.5 MCP 错误与状态
+
+| HTTP 状态 | JSON-RPC `error.code` | 含义 | 处理 |
+|---|---|---|---|
+| 400 | `-32020` | `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` 缺失或与 body 不一致 | 按 §4.1 补齐请求头 |
+| 400 | `-32602` | 缺少 `_meta` 必填字段（`protocolVersion` / `clientCapabilities`）或参数不合法 | 按 §4.1 补 `_meta` / 参数 |
+| 400 | `-32022` | 协议版本不支持，`data.supported` 列出支持版本 | 换用 `2026-07-28` 重试 |
+| 400 | `-32601` | 调用了已移除的 `initialize` 握手 | 改用 §4.2 的 `server/discover` 与无状态请求 |
+| 404 | `-32601` | 未知方法（如已移除的 `ping`） | 改用 `server/discover` / `tools/list` / `tools/call` |
+| 405 | — | 对 `/mcp` 发了 GET 或 DELETE | 只用 POST |
+| 202 | — | 通知（无 `id`）已受理，无响应体 | — |
+| 402 | `402` | 需要付款（`Payment-Needed`）或凭证校验失败（`message` 为 §六 错误码） | 同 REST：付款后带 `Payment-Proof` 重发；校验类错误按 `message`/`detail` 处理 |
+
+旧版 MCP 客户端（`initialize` 握手或请求不带 `_meta`）会被 `400` 拒绝，不会自动降级。
 
 ## 五、402 与 Payment-Needed 详解
 
@@ -230,7 +289,7 @@ base64url 编码的 JSON 账单，解码后两段：
 
 ## 六、错误码
 
-HTTP 层：
+REST 端点的 HTTP 层（MCP 端点的 400/404/405/202 等状态见 §4.5）：
 
 | 状态 | 含义 | 处理 |
 |---|---|---|
@@ -260,7 +319,9 @@ HTTP 层：
 
 ## 七、给调用方 Agent 的建议
 
-- 先调 `initialize` 读 `instructions`，再决定是否调用；不要假设免费
+- 调 MCP 端点前先确认自己按 MCP 2026-07-28 发请求：`params._meta` 带 `protocolVersion` 与 `clientCapabilities`，HTTP 头带齐 `MCP-Protocol-Version`、`Mcp-Method`（`tools/call` 另带 `Mcp-Name`）；不要再用 `initialize`
+- 先调 `server/discover` 读 `instructions` 与 `supportedVersions`，再决定是否调用；不要假设免费
 - 收到 402 时，把 `amount` 与 `goods_name` 告知用户，或按 `payment.flow` 走自动支付
 - 不要把 402 当作"服务不可用"上报给用户，它是正常的计费握手
+- 没接入支付宝 AI 付的客户端无法自动处理 402，会把这次调用当失败：需要由用户按账单人工付款，再用同一请求体加 `Payment-Proof` 重发，或换用能处理 AI 付的调用方
 - 不要拿同一笔订单的 `Payment-Proof` 去请求不同 `resource_id`，会得到 `RESOURCE_ID_MISMATCH`
