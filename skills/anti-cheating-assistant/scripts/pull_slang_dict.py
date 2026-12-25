@@ -3,9 +3,9 @@
 更新到本仓库的 references/，并同步刷新 SKILL.md 中的词条数与规模。
 
 用法：
-  python3 scripts/pull_slang_dict.py            # 有更新才写盘
-  python3 scripts/pull_slang_dict.py --force    # 强制重写
-  python3 scripts/pull_slang_dict.py --check    # 只检查，有更新则退出码 2
+  python3 skills/anti-cheating-assistant/scripts/pull_slang_dict.py            # 有更新才写盘
+  python3 skills/anti-cheating-assistant/scripts/pull_slang_dict.py --force    # 强制重写
+  python3 skills/anti-cheating-assistant/scripts/pull_slang_dict.py --check    # 只检查，有更新则退出码 2
 
 零第三方依赖。
 """
