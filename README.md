@@ -18,6 +18,8 @@
 anti-cheating-assistant/
 ├── plugin.json                          # Agent Plugins 1.0插件清单
 ├── mcp.json                             # RAG检索MCP（streamable-http）
+├── assets/
+│   └── icon.png                         # 插件图标（512×512）
 ├── LICENSE                              # 开源协议
 ├── README.md                            # 本文件
 └── skills/
