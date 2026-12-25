@@ -16,7 +16,7 @@
 
 ```
 anti-cheating-assistant/
-├── plugin.json                          # Agent Plugins 1.0插件清单
+├── plugin.json                          # Agent Plugins 1.1插件清单
 ├── mcp.json                             # RAG检索MCP（streamable-http）
 ├── assets/
 │   └── icon.png                         # 插件图标（512×512）
@@ -46,7 +46,7 @@ anti-cheating-assistant/
 
 ## 安装
 
-### 插件方式（Agent Plugins 1.0）
+### 插件方式（Agent Plugins 1.1）
 
 - GitHub Copilot CLI：`copilot plugin install jshdcn/anti-cheating-assistant`
 - VS Code（Copilot）：命令面板执行`Chat: Install Plugin from Source`，填仓库地址
