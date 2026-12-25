@@ -28,13 +28,13 @@ jobs:
           python-version: "3.12"
 
       - name: 拉取
-        run: python3 scripts/pull_slang_dict.py
+        run: python3 skills/anti-cheating-assistant/scripts/pull_slang_dict.py
 
       - name: 提交变更
         run: |
           git config user.name "slang-sync-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add references/underground-slang-lexicon.md references/underground-slang-index.md SKILL.md
+          git add skills/anti-cheating-assistant/references/underground-slang-lexicon.md skills/anti-cheating-assistant/references/underground-slang-index.md skills/anti-cheating-assistant/SKILL.md
           if git diff --cached --quiet; then
             echo "无变化"
             exit 0
