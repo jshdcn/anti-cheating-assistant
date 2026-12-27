@@ -81,5 +81,5 @@ jobs:
             git commit -q -m "chore(release): ${GITHUB_REF_NAME} 插件产物"
             git push -q --force "$remote" "HEAD:refs/heads/$branch"
           }
-          publish "$PWD/dist/agent-plugins" dist-agent-plugins
-          publish "$PWD/dist/claude-marketplace" dist-claude-marketplace
+          publish "$GITHUB_WORKSPACE/dist/agent-plugins" dist-agent-plugins
+          publish "$GITHUB_WORKSPACE/dist/claude-marketplace" dist-claude-marketplace
