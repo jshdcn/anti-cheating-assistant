@@ -1,0 +1,85 @@
+name: build-plugins
+
+# 从 main 的单一源构建两套插件产物，不改动仓库内容。
+# PR：构建 + 校验 + 上传压缩包；打 v* tag：额外发 Release 并刷新分发分支。
+
+on:
+  pull_request:
+    paths:
+      - "SKILL.md"
+      - "references/**"
+      - "scripts/**"
+      - "assets/icon.png"
+      - "packaging/**"
+      - ".github/workflows/build-plugins.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-plugins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: 构建 + Agent Plugins schema 校验
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 packaging/build_plugins.py --check
+
+      - name: Claude 插件与市场校验
+        run: |
+          npx -y @anthropic-ai/claude-code@2.1.358 plugin validate --strict dist/claude-marketplace/plugins/anti-cheating-assistant
+          npx -y @anthropic-ai/claude-code@2.1.358 plugin validate --strict dist/claude-marketplace
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin-packages
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: 发布 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --generate-notes --title "$tag"
+          gh release upload "$tag" dist/*.zip --clobber
+
+      - name: 更新分发分支（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          publish() {
+            local src="$1" branch="$2"
+            cd "$src"
+            git init -q
+            git config user.name "plugin-build-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add -A
+            git commit -q -m "chore(release): ${GITHUB_REF_NAME} 插件产物"
+            git push -q --force "$remote" "HEAD:refs/heads/$branch"
+          }
+          publish "$PWD/dist/agent-plugins" dist-agent-plugins
+          publish "$PWD/dist/claude-marketplace" dist-claude-marketplace
