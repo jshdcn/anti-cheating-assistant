@@ -278,14 +278,21 @@ base64url 编码的 JSON 账单，解码后两段：
 
 ### 5.3 完整支付流程
 
-1. 不带 `Payment-Proof` 调用端点 → 收到 `402` + `Payment-Needed` 账单
-2. 按账单金额在支付宝完成支付。买家侧 Agent 已接入 AI 付时可自动完成；人工支付则在支付宝内确认
-3. 原样重发**同一份请求**，附加 `Payment-Proof` 头
-4. 服务端 `verify` 通过后返回结果，并调用 `fulfillment.confirm` 结单
+1. 不带 `Payment-Proof` 调用端点 → 收到 **HTTP 402** + `Payment-Needed` 账单（MCP 端点的 JSON-RPC `error.code` 为 `402`，`error.message` 为 `Payment-Needed`）
+2. 向用户展示用途、`goods_name` 与 `amount` 并取得确认，再按账单金额在支付宝完成支付：买家侧 Agent 加载官方 `alipay-payment-skill` 并调用 `alipay-bot` 自动完成（人工支付则在支付宝内确认）
+3. **携带凭证重试**：原样重发**同一份请求**（同一 `out_trade_no` 与请求参数，不重新下单），附加 `Payment-Proof` 头
+4. **服务端验付调用**：服务端调用 `alipay.aipay.agent.payment.verify` 验付，校验凭证、订单、金额、币种、`trade_no` 与资源标识；通过后交付结果并在响应头返回 `Payment-Validation`，无效或过期时不交付资源，返回 402 与具体错误码
+5. **履约确认**：交付后服务端调用 `alipay.aipay.agent.fulfillment.confirm` 回执履约结果；失败时由服务端重试同一订单，保持幂等，不需要用户重新付款
 
 ### 5.4 Payment-Proof 从哪来
 
 由支付宝 AI 付在买家侧支付完成后签发，内含 `payment_proof` 与 `trade_no`。服务端只做校验，不生成该凭证。
+
+### 5.5 订单持久化与幂等
+
+- 服务端把订单持久化在 SQLite 的 `orders` 表：`out_trade_no` 为主键，`trade_no` 有唯一索引（同一笔支付宝交易不能用于两个订单），并记录 `order_status`、`fulfill_status`（`UNFULFILLED` / `PENDING_CONFIRM` / `FULFILLED`）与 `service_result`
+- 同一订单重试：`FULFILLED` 直接回放已保存的 `service_result`，不再生成结果、不再调用履约确认；`PENDING_CONFIRM` 复用已保存结果并补做履约确认
+- 重放已用于其它订单的 `trade_no` 会被 `TRADE_NO_REUSED` 拒绝；重试同一订单不会重复扣费或重复交付。状态不明时先查询原订单，不重复付款
 
 ## 六、错误码
 
