@@ -19,6 +19,8 @@ anti-cheating-assistant/
 ├── LICENSE                              # 开源协议
 ├── SKILL.md                             # 技能主文件
 ├── README.md                            # 本文件
+├── assets/
+│   └── icon.png                         # 插件图标（512×512）
 ├── references/                          # 参考资料目录
 │   ├── underground-slang-lexicon.md    # 黑话词典
 │   ├── underground-slang-index.md      # 黑话词典索引
@@ -36,6 +38,19 @@ anti-cheating-assistant/
 └── scripts/                             # 脚本目录
     ├── pull_slang_dict.py              # 拉取合并后的黑话词典
     └── three_flow_graph_analysis.py    # 三流图分析工作流
+```
+
+## 安装
+
+### Agent Plugins
+
+从 Releases 下载 `anti-cheating-assistant-agent-plugins-<版本>.zip`，解压得到插件目录（`plugin.json`、`mcp.json`、`skills/`、`assets/`），按客户端入口从本地目录安装；`dist-agent-plugins` 分支是同一份目录内容。
+
+### Claude Code
+
+```bash
+/plugin marketplace add jshdcn/anti-cheating-assistant@dist-claude-marketplace
+/plugin install anti-cheating-assistant@jshdcn-plugins
 ```
 
 ## 使用限制
