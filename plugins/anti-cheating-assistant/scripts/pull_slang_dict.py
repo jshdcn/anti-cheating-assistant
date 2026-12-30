@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """从 jshdcn/underground-slang-lexicon 的 main 分支拉取 skill/*.md，
-更新到本仓库的 references/，并同步刷新 SKILL.md 中的词条数与规模。
+更新到本插件的 references/，并同步刷新 SKILL.md 中的词条数与规模。
 
-用法：
-  python3 scripts/pull_slang_dict.py            # 有更新才写盘
-  python3 scripts/pull_slang_dict.py --force    # 强制重写
-  python3 scripts/pull_slang_dict.py --check    # 只检查，有更新则退出码 2
+用法（在仓库根目录）：
+  python3 plugins/anti-cheating-assistant/scripts/pull_slang_dict.py            # 有更新才写盘
+  python3 plugins/anti-cheating-assistant/scripts/pull_slang_dict.py --force    # 强制重写
+  python3 plugins/anti-cheating-assistant/scripts/pull_slang_dict.py --check    # 只检查，有更新则退出码 2
 
 零第三方依赖。
 """
@@ -25,7 +25,8 @@ FORK = "jshdcn/underground-slang-lexicon"
 REF = "main"
 API = f"https://api.github.com/repos/{FORK}/commits/{REF}"
 RAW = f"https://raw.githubusercontent.com/{FORK}"
-ROOT = Path(__file__).resolve().parent.parent
+# 插件根目录：仓库内为 plugins/<name>/，打包后为 skills/<name>/
+ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "references"
 SKILL = ROOT / "SKILL.md"
 FILES = ["underground-slang-lexicon.md", "underground-slang-index.md"]
@@ -39,7 +40,7 @@ def fetch(url: str) -> bytes:
         try:
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "anti-cheating-assistant-pull"},
+                headers={"User-Agent": "nopass-agent-plugins-pull"},
             )
             with urllib.request.urlopen(req, timeout=60) as resp:
                 return resp.read()
