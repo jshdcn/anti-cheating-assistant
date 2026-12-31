@@ -88,28 +88,8 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def resolve_token() -> str | None:
-    """优先用 GITHUB_TOKEN，本地可用 gh 登录态；都没有则走未认证请求。"""
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        return token
-    if shutil.which("gh"):
-        try:
-            out = subprocess.run(
-                ["gh", "auth", "token"], capture_output=True, text=True, timeout=15
-            )
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.strip()
-    return None
-
-
-def http_get(url: str, token: str | None = None, timeout: int = 120) -> bytes:
-    headers = {"User-Agent": UA}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
+def http_get(url: str, timeout: int = 120) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
@@ -250,7 +230,7 @@ def cache_path(res: dict) -> Path:
     return CACHE_DIR / res["repo"].replace("/", "_") / res["commit"] / res["path"].strip("/")
 
 
-def ensure_resource(res: dict, offline: bool = False, token: str | None = None) -> dict[str, Path]:
+def ensure_resource(res: dict, offline: bool = False) -> dict[str, Path]:
     """按锁文件取得外部产物，返回 {文件名: 本地路径}。"""
     base = cache_path(res)
     out: dict[str, Path] = {}
@@ -265,7 +245,7 @@ def ensure_resource(res: dict, offline: bool = False, token: str | None = None) 
                 "去掉 --offline 或先运行 --update-lock"
             )
         url = f"{RAW_BASE}/{res['repo']}/{res['commit']}/{res['path'].strip('/')}/{name}"
-        data = http_get(url, token=token)
+        data = http_get(url)
         got = sha256_bytes(data)
         if got != meta["sha256"]:
             fail(f"{res['name']}/{name} sha256 不符：期望 {meta['sha256']}，实际 {got}")
@@ -298,7 +278,23 @@ def resource_stats(res: dict, files: dict[str, Path]) -> tuple[int, int] | None:
     return count, len(data) // 1024
 
 
-def update_lock(plugin_dir: Path, token: str | None = None) -> bool:
+def upstream_head(repo: str, branch: str = "main") -> str:
+    """用 git ls-remote 取分支头提交，避开 API 限流与令牌权限问题。"""
+    try:
+        out = subprocess.run(
+            ["git", "ls-remote", f"https://github.com/{repo}.git", f"refs/heads/{branch}"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        fail(f"查询 {repo} 失败：{exc}")
+    if out.returncode != 0 or not out.stdout.strip():
+        fail(f"查询 {repo} 的 {branch} 失败：{out.stderr.strip()[:200]}")
+    return out.stdout.split()[0]
+
+
+def update_lock(plugin_dir: Path) -> bool:
     """把锁文件更新到上游最新产物，返回是否有变化。"""
     lock = load_lock(plugin_dir, allow_incomplete=True)
     if not lock:
@@ -318,7 +314,7 @@ def update_lock(plugin_dir: Path, token: str | None = None) -> bool:
                 files[name] = meta
                 continue
             url = f"{RAW_BASE}/{res['repo']}/{commit}/{res['path'].strip('/')}/{name}"
-            data = http_get(url, token=token)
+            data = http_get(url)
             files[name] = {"sha256": sha256_bytes(data), "size": len(data)}
             cached.parent.mkdir(parents=True, exist_ok=True)
             cached.write_bytes(data)
@@ -341,7 +337,6 @@ def prepare_skill(
     plugin_dir: Path,
     dest_skill_dir: Path,
     offline: bool = False,
-    token: str | None = None,
 ) -> None:
     """复制 skill 内容，注入锁文件登记的外部产物，并按实际产物改写规模描述。"""
     dest_skill_dir.mkdir(parents=True, exist_ok=True)
@@ -357,7 +352,7 @@ def prepare_skill(
         return
     stats: tuple[int, int] | None = None
     for res in lock["resources"]:
-        files = ensure_resource(res, offline=offline, token=token)
+        files = ensure_resource(res, offline=offline)
         dest = dest_skill_dir / res["dest"].strip("/")
         dest.mkdir(parents=True, exist_ok=True)
         for name, src in files.items():
@@ -400,7 +395,6 @@ def build_agent_plugins(
     version: str,
     skill_name: str,
     offline: bool,
-    token: str | None,
 ) -> Path:
     out = DIST / "agent-plugins" / meta["name"]
     if out.exists():
@@ -409,16 +403,14 @@ def build_agent_plugins(
     write_json(out / "plugin.json", plugin)
     if meta.get("mcpServers"):
         write_json(out / "mcp.json", {"$schema": AP_MCP_SCHEMA_URL, "mcpServers": meta["mcpServers"]})
-    prepare_skill(plugin_dir, out / "skills" / skill_name, offline=offline, token=token)
+    prepare_skill(plugin_dir, out / "skills" / skill_name, offline=offline)
     (out / "assets").mkdir(parents=True, exist_ok=True)
     shutil.copy2(plugin_dir / "assets" / "icon.png", out / "assets" / "icon.png")
     shutil.copy2(ROOT / "LICENSE", out / "LICENSE")
     return out
 
 
-def build_claude_marketplace(
-    plugins: list[tuple[dict, dict]], offline: bool, token: str | None
-) -> Path:
+def build_claude_marketplace(plugins: list[tuple[dict, dict]], offline: bool) -> Path:
     out = DIST / "claude-marketplace"
     if out.exists():
         shutil.rmtree(out)
@@ -434,7 +426,7 @@ def build_claude_marketplace(
         # Claude 的 .mcp.json 与 Agent Plugins 的 mcpServers 同构，streamable-http 是 http 的合法别名
         if meta.get("mcpServers"):
             write_json(plugin_dir_out / ".mcp.json", {"mcpServers": meta["mcpServers"]})
-        prepare_skill(plugin_dir, plugin_dir_out / "skills" / skill["name"], offline=offline, token=token)
+        prepare_skill(plugin_dir, plugin_dir_out / "skills" / skill["name"], offline=offline)
         (plugin_dir_out / "assets").mkdir(parents=True, exist_ok=True)
         shutil.copy2(plugin_dir / "assets" / "icon.png", plugin_dir_out / "assets" / "icon.png")
         shutil.copy2(ROOT / "LICENSE", plugin_dir_out / "LICENSE")
@@ -542,13 +534,11 @@ def main() -> None:
     ap.add_argument("--update-lock", action="store_true", help="把插件的 assets.lock.json 更新到上游最新产物")
     args = ap.parse_args()
 
-    token = resolve_token()
-
     if args.update_lock:
         changed = False
         for plugin_dir in find_plugin_dirs():
             if lock_path(plugin_dir).is_file():
-                if update_lock(plugin_dir, token=token):
+                if update_lock(plugin_dir):
                     print(f"[build-plugins] {plugin_dir.name} 锁文件已更新")
                     changed = True
         print("[build-plugins] " + ("锁文件有变化，请提交并开 PR" if changed else "锁文件已是最新"))
@@ -564,10 +554,10 @@ def main() -> None:
     for meta, skill in plugins:
         plugin_dir = PLUGINS_DIR / meta["name"]
         version = meta["version"]
-        ap_dir = build_agent_plugins(plugin_dir, meta, version, skill["name"], args.offline, token)
+        ap_dir = build_agent_plugins(plugin_dir, meta, version, skill["name"], args.offline)
         zip_dir(ap_dir, DIST / f"{meta['name']}-agent-plugins-{version}.zip")
 
-    cl_dir = build_claude_marketplace(plugins, args.offline, token)
+    cl_dir = build_claude_marketplace(plugins, args.offline)
     zip_dir(cl_dir, DIST / "nopass-agent-plugins-claude-marketplace.zip")
 
     if args.check:
