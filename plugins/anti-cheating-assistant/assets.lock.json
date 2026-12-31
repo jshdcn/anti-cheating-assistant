@@ -1,0 +1,26 @@
+{
+  "resources": [
+    {
+      "name": "slang-lexicon",
+      "repo": "jshdcn/underground-slang-lexicon",
+      "path": "skill",
+      "commit": "255217c35958ebdd24d665bc36062bcb057687b8",
+      "dest": "references",
+      "stats": {
+        "file": "underground-slang-lexicon.md",
+        "countPattern": "词条合计：\\*\\*(\\d+)\\*\\*",
+        "heading": "### "
+      },
+      "files": {
+        "underground-slang-lexicon.md": {
+          "sha256": "66867e02a43cff1d1868de08d4a9bd08206fc00f047643a22236556c43eaa3b0",
+          "size": 532220
+        },
+        "underground-slang-index.md": {
+          "sha256": "453e29edbcc0a705cb52cd68255b37b86102a97478910330fda614c13b7386e4",
+          "size": 76124
+        }
+      }
+    }
+  ]
+}

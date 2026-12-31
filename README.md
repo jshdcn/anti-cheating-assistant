@@ -15,8 +15,9 @@ nopass-agent-plugins/
 ├── plugins/
 │   └── anti-cheating-assistant/     # 单个插件源码
 │       ├── plugin-meta.json         # 插件元数据（name、version、mcpServers 等）
+│       ├── assets.lock.json         # 随包注入的外部产物锁（可选）
 │       ├── SKILL.md                 # Agent Skill 主文件（frontmatter name 与插件名一致）
-│       ├── references/              # 参考资料
+│       ├── references/              # 参考资料（不含上游维护的词典正文）
 │       ├── scripts/                 # 技能脚本
 │       ├── assets/icon.png          # 插件图标（512×512）
 │       └── README.md                # 插件说明
@@ -24,8 +25,7 @@ nopass-agent-plugins/
 │   └── build_plugins.py             # 从插件源码构建全部产物
 ├── LICENSE
 └── .github/workflows/
-    ├── build-plugins.yml            # PR 构建校验；tag 发布
-    └── refresh-slang-dict.yml       # 定时同步黑话词典
+    └── build-plugins.yml            # PR 构建校验；tag 发布
 ```
 
 ## 新增插件
@@ -33,8 +33,46 @@ nopass-agent-plugins/
 1. 在 `plugins/` 下新建目录，目录名即插件名，需符合 Agent Plugins 的 name 规则（小写字母、数字、`-`、`.`）。
 2. 编写 `plugin-meta.json`（必填：`name`、`displayName`、`version`、`description`、`author`、`homepage`、`repository`、`license`、`keywords`；可选：`mcpServers`、`privacyPolicyUrl`）。
 3. 编写 `SKILL.md`（frontmatter 的 `name` 必须等于插件名），按需放置 `references/`、`scripts/`、`assets/icon.png`。
-4. 本地执行 `python3 packaging/build_plugins.py --check` 校验产物。
-5. 提 PR 合并后，打 tag `<插件名>-v<版本>`（例如 `anti-cheating-assistant-v1.1.0`），CI 会创建 Release 并刷新分发分支。
+4. 若技能依赖别处维护的大体积产物，只写 `assets.lock.json` 锁上游，不把正文存进本仓库（见下节）。
+5. 本地执行 `python3 packaging/build_plugins.py --check` 校验产物。
+6. 提 PR 合并后，打 tag `<插件名>-v<版本>`（例如 `anti-cheating-assistant-v1.1.0`），CI 会创建 Release 并刷新分发分支。
+
+## 外部产物锁
+
+插件目录下的 `assets.lock.json` 记录随包注入的上游产物：仓库、目录、commit 与逐文件 `sha256`。构建时按 commit 从 `raw.githubusercontent.com` 下载、校验后注入 `skills/<插件名>/<dest>/`，缓存落在 `.cache/assets/`；仓库只留锁文件，不留产物正文。
+
+```json
+{
+  "resources": [
+    {
+      "name": "slang-lexicon",
+      "repo": "jshdcn/underground-slang-lexicon",
+      "path": "skill",
+      "commit": "<上游提交>",
+      "dest": "references",
+      "stats": { "file": "underground-slang-lexicon.md", "countPattern": "词条合计：\\*\\*(\\d+)\\*\\*" },
+      "files": { "underground-slang-lexicon.md": { "sha256": "<摘要>", "size": 0 } }
+    }
+  ]
+}
+```
+
+规则：
+
+- 产物按 commit 锁定，同一 tag 构建可复现；上游更新不会自动进入插件，必须显式更新锁文件并提 PR。
+- `stats` 可选，用于按注入产物重写 SKILL.md 里 `N词条/约NKB` 形式的规模描述。
+- `--offline` 只用 `.cache/assets/` 里的缓存构建，缺少缓存即失败。
+
+### 更新黑话词典
+
+词典本体在 [jshdcn/underground-slang-lexicon](https://github.com/jshdcn/underground-slang-lexicon) 维护，本仓库只锁 commit：
+
+```bash
+python3 packaging/build_plugins.py --update-lock
+git diff plugins/*/assets.lock.json
+```
+
+有变化就提 PR，审查后合并、按需升版本并打 tag。更新不再由定时机器人直推 `main`。
 
 ## 构建与产物
 

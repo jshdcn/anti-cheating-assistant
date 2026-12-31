@@ -17,13 +17,12 @@
 ```
 plugins/anti-cheating-assistant/
 ├── plugin-meta.json                     # 插件元数据（name、version、mcpServers 等）
+├── assets.lock.json                     # 黑话词典的上游产物锁（仓库/commit/逐文件sha256）
 ├── SKILL.md                             # 技能主文件
 ├── README.md                            # 本文件
 ├── assets/
 │   └── icon.png                         # 插件图标（512×512）
 ├── references/                          # 参考资料目录
-│   ├── underground-slang-lexicon.md    # 黑话词典
-│   ├── underground-slang-index.md      # 黑话词典索引
 │   ├── book-index.md                   # 反作弊论索引
 │   ├── methodology-core-theories.md    # 反作弊核心理论
 │   ├── on-anti-cheating.md             # 反作弊论
@@ -36,9 +35,10 @@ plugins/anti-cheating-assistant/
 │   ├── risk-problems-table.md         # 风险问题一览表
 │   └── solution-list.md               # 参考解决方案MCP
 └── scripts/                             # 脚本目录
-    ├── pull_slang_dict.py              # 拉取合并后的黑话词典
     └── three_flow_graph_analysis.py    # 三流图分析工作流
 ```
+
+黑话词典（`references/underground-slang-lexicon.md`、`references/underground-slang-index.md`）不在本仓库维护，由构建按 `assets.lock.json` 从 [underground-slang-lexicon](https://github.com/jshdcn/underground-slang-lexicon) 锁定 commit 下载、校验 sha256 后注入 `skills/anti-cheating-assistant/references/`；SKILL.md 里的词条数也按注入产物重写。本地源码目录直接用技能时会缺这两份文件，请用构建产物。
 
 ## 安装
 
