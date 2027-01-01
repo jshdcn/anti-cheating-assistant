@@ -35,6 +35,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: 下载并校验插件运行时依赖
+        run: python3 packaging/vendor_runtime.py
+
       - name: 构建 + Agent Plugins schema 校验
         run: |
           python3 -m pip install --quiet jsonschema
