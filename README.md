@@ -7,6 +7,8 @@
 | 插件名 | 名称 | 版本 | 说明 |
 | --- | --- | --- | --- |
 | `anti-cheating-assistant` | 风控助手 | 1.1.0 | 业务安全、风控与反作弊助手，支持业务梳理、三流图建模、风险分析、问题定位、方案设计与黑话查询。详见 [插件说明](plugins/anti-cheating-assistant/README.md) |
+| `mcp-server-fetch` | Fetch MCP Server | 2026.12.25 | stdio MCP网页抓取与Markdown提取，默认拒绝私有/回环/链路本地地址。详见 [插件说明](plugins/mcp-server-fetch/README.md) |
+| `mcp-server-git` | Git MCP Server | 2026.12.25 | stdio MCP Git仓库读取、检索与变更操作，宿主机需有`git`命令。详见 [插件说明](plugins/mcp-server-git/README.md) |
 
 ## 目录结构
 
@@ -16,13 +18,16 @@ nopass-agent-plugins/
 │   └── anti-cheating-assistant/     # 单个插件源码
 │       ├── plugin-meta.json         # 插件元数据（name、version、mcpServers 等）
 │       ├── assets.lock.json         # 随包注入的外部产物锁（可选）
+│       ├── runtime.lock.json        # stdio插件Python依赖wheel锁（可选）
 │       ├── SKILL.md                 # Agent Skill 主文件（frontmatter name 与插件名一致）
 │       ├── references/              # 参考资料（不含上游维护的词典正文）
 │       ├── scripts/                 # 技能脚本
+│       ├── bin/                     # stdio插件启动脚本（可选）
 │       ├── assets/icon.png          # 插件图标（512×512）
 │       └── README.md                # 插件说明
 ├── packaging/
-│   └── build_plugins.py             # 从插件源码构建全部产物
+│   ├── build_plugins.py             # 从插件源码构建全部产物
+│   └── vendor_runtime.py             # 按runtime.lock.json下载并校验插件依赖
 ├── LICENSE
 └── .github/workflows/
     └── build-plugins.yml            # PR 构建校验；tag 发布
@@ -34,8 +39,9 @@ nopass-agent-plugins/
 2. 编写 `plugin-meta.json`（必填：`name`、`displayName`、`version`、`description`、`author`、`homepage`、`repository`、`license`、`keywords`；可选：`mcpServers`、`privacyPolicyUrl`）。
 3. 编写 `SKILL.md`（frontmatter 的 `name` 必须等于插件名），按需放置 `references/`、`scripts/`、`assets/icon.png`。
 4. 若技能依赖别处维护的大体积产物，只写 `assets.lock.json` 锁上游，不把正文存进本仓库（见下节）。
-5. 本地执行 `python3 packaging/build_plugins.py --check` 校验产物。
-6. 提 PR 合并后，打 tag `<插件名>-v<版本>`（例如 `anti-cheating-assistant-v1.1.0`），CI 会创建 Release 并刷新分发分支。
+5. stdio MCP插件若需要Python依赖，写 `runtime.lock.json` 锁定当前构建平台wheel；先执行 `python3 packaging/vendor_runtime.py` 解包依赖，再构建。
+6. 本地执行 `python3 packaging/build_plugins.py --check` 校验产物。
+7. 提 PR 合并后，打 tag `<插件名>-v<版本>`（例如 `anti-cheating-assistant-v1.1.0`），CI 会创建 Release 并刷新分发分支。
 
 ## 外部产物锁
 
@@ -62,6 +68,12 @@ nopass-agent-plugins/
 - 产物按 commit 锁定，同一 tag 构建可复现；上游更新不会自动进入插件，必须显式更新锁文件并提 PR。
 - `stats` 可选，用于按注入产物重写 SKILL.md 里 `N词条/约NKB` 形式的规模描述。
 - `--offline` 只用 `.cache/assets/` 里的缓存构建，缺少缓存即失败。
+
+## stdio Python依赖锁
+
+带 `runtime.lock.json` 的插件由 `packaging/vendor_runtime.py` 下载锁定wheel：脚本按锁文件里的`filename`、`sha256`和`size`校验，解包到`site-packages/`，许可证归集到`licenses/`。这两个目录被`.gitignore`排除，不进仓库正文。
+
+锁文件记录目标平台、Python版本/ABI和上游包版本；当前CI目标为Linux x86_64、Python 3.12。切换架构或Python版本前，需要重新生成对应平台的锁文件，不能把cp312原生wheel直接带到其他ABI运行。
 
 ### 更新黑话词典
 

@@ -52,6 +52,8 @@ CLAUDE_MARKETPLACE_NAME = "jshdcn-plugins"
 
 # 随 skill 一起打进插件包的内容（相对插件目录）
 SKILL_ITEMS = ("SKILL.md", "references", "scripts")
+# 随插件运行时一起打包的内容（相对插件目录）
+RUNTIME_ITEMS = ("bin", "site-packages", "licenses")
 COPY_IGNORE = ("__pycache__", ".DS_Store", "*.pyc")
 LOCK_NAME = "assets.lock.json"
 RAW_BASE = "https://raw.githubusercontent.com"
@@ -367,6 +369,19 @@ def prepare_skill(
             target.write_text(new_text, encoding="utf-8")
 
 
+def prepare_runtime(plugin_dir: Path, dest_root: Path) -> None:
+    """复制插件自带运行时目录：启动脚本、vendor依赖和许可证。"""
+    for item in RUNTIME_ITEMS:
+        src = plugin_dir / item
+        if not src.exists():
+            continue
+        dst = dest_root / item
+        if src.is_dir():
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns(*COPY_IGNORE))
+        elif src.is_file():
+            shutil.copy2(src, dst)
+
+
 def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -404,6 +419,7 @@ def build_agent_plugins(
     if meta.get("mcpServers"):
         write_json(out / "mcp.json", {"$schema": AP_MCP_SCHEMA_URL, "mcpServers": meta["mcpServers"]})
     prepare_skill(plugin_dir, out / "skills" / skill_name, offline=offline)
+    prepare_runtime(plugin_dir, out)
     (out / "assets").mkdir(parents=True, exist_ok=True)
     shutil.copy2(plugin_dir / "assets" / "icon.png", out / "assets" / "icon.png")
     shutil.copy2(ROOT / "LICENSE", out / "LICENSE")
@@ -427,6 +443,7 @@ def build_claude_marketplace(plugins: list[tuple[dict, dict]], offline: bool) ->
         if meta.get("mcpServers"):
             write_json(plugin_dir_out / ".mcp.json", {"mcpServers": meta["mcpServers"]})
         prepare_skill(plugin_dir, plugin_dir_out / "skills" / skill["name"], offline=offline)
+        prepare_runtime(plugin_dir, plugin_dir_out)
         (plugin_dir_out / "assets").mkdir(parents=True, exist_ok=True)
         shutil.copy2(plugin_dir / "assets" / "icon.png", plugin_dir_out / "assets" / "icon.png")
         shutil.copy2(ROOT / "LICENSE", plugin_dir_out / "LICENSE")
