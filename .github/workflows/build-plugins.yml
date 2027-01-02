@@ -1,13 +1,17 @@
 name: build-plugins
 
-# 从 main 的单一源构建全部插件产物，不改动仓库内容。
-# PR：构建 + 校验 + 上传压缩包；打 <插件名>-v<版本> tag：额外发 Release 并刷新分发分支。
+# 从 main 的单一源构建插件。
+# 目标平台（架构 + Python 版本）不在仓库里声明，一律由跑手主机实测：
+# 每条腿先探测本机 platform.machine() 与系统 python3 版本，后续构建、锁文件校验、
+# 产物命名都围绕这个实测目标做。仓库里存在哪几份 runtime.lock.<arch>-cp<py>.json，
+# 就代表当前支持哪些目标；升级发行版时替换锁文件，不累积旧版本。
 
 on:
   pull_request:
     paths:
       - "plugins/**"
       - "packaging/**"
+      - "tests/**"
       - "LICENSE"
       - ".github/workflows/build-plugins.yml"
   push:
@@ -23,83 +27,225 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # 只声明"用哪台机器"：架构和 Python 版本等目标配置全部由机器自己报。
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: 探测本机目标平台
+        id: target
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import platform, sys
+          arch = platform.machine()
+          py = f"{sys.version_info[0]}.{sys.version_info[1]}"
+          print(f"arch={arch}")
+          print(f"py={py}")
+          print(f"id={arch}-cp{sys.version_info[0]}{sys.version_info[1]}")
+          print(f"python={platform.python_version()}")
+          PY
+
+      - name: 打印实测目标
+        run: |
+          echo "runner=${{ matrix.runner }}"
+          echo "arch=${{ steps.target.outputs.arch }} python=${{ steps.target.outputs.python }}"
+          echo "target=${{ steps.target.outputs.id }}"
 
       - uses: actions/setup-node@v4
+        if: steps.target.outputs.arch == 'x86_64'
         with:
           node-version: "22"
 
-      - name: 下载并校验插件运行时依赖
+      - name: 准备 pip 与 jsonschema
+        run: |
+          python3 -m pip --version || sudo apt-get install -y python3-pip
+          python3 -m pip install --quiet --break-system-packages jsonschema
+
+      - name: 单元测试
+        run: python3 -m unittest discover -s tests -v
+
+      - name: 校验本机目标的运行时锁已存在
+        # 缺锁说明这台机器的平台/解释器还没被支持：直接失败并给出生成命令，
+        # 不允许临时现算依赖蒙混过去。
+        run: |
+          python3 - "${{ steps.target.outputs.arch }}" "${{ steps.target.outputs.py }}" <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, "packaging")
+          from runtime_target import find_lock_targets, lock_name, target_id
+          arch, py = sys.argv[1], sys.argv[2]
+          missing = []
+          for pdir in sorted(Path("plugins").iterdir()):
+              if not (pdir / "plugin-meta.json").is_file():
+                  continue
+              targets = find_lock_targets(pdir)
+              if targets and (arch, py) not in targets:
+                  missing.append(f"{pdir.name} 缺 {lock_name(arch, py)}")
+          if missing:
+              raise SystemExit(
+                  "本机目标 " + target_id(arch, py) + " 的锁文件缺失，请在该目标环境执行\n"
+                  "  python3 packaging/lock_runtime.py\n"
+                  "后提交锁文件：" + "; ".join(missing)
+              )
+          print("本机目标的运行时锁齐备")
+          PY
+
+      - name: 下载并校验本机目标运行时依赖
         run: python3 packaging/vendor_runtime.py
 
-      - name: 构建 + Agent Plugins schema 校验
+      - name: 构建本机目标分片 + schema 校验
+        env:
+          WITH_CLAUDE: ${{ steps.target.outputs.arch == 'x86_64' && 'true' || 'false' }}
         run: |
-          python3 -m pip install --quiet jsonschema
-          python3 packaging/build_plugins.py --check
+          extra=()
+          if [ "$WITH_CLAUDE" = "true" ]; then extra+=(--with-claude); fi
+          python3 packaging/build_plugins.py --check "${extra[@]}"
+
+      - name: 原生加载自检（本机架构 + 本机解释器逐个 import .so）
+        run: |
+          python3 packaging/check_site_packages.py dist/agent-plugins
+          if [ "${{ steps.target.outputs.arch }}" = "x86_64" ]; then
+            python3 packaging/check_site_packages.py dist/claude-marketplace/plugins
+          fi
 
       - name: Claude 插件与市场校验
+        if: steps.target.outputs.arch == 'x86_64'
         run: |
           for plugin_dir in dist/claude-marketplace/plugins/*; do
             npx -y @anthropic-ai/claude-code@2.1.358 plugin validate --strict "$plugin_dir"
           done
           npx -y @anthropic-ai/claude-code@2.1.358 plugin validate --strict dist/claude-marketplace
 
-      - name: 上传构建产物
+      - name: 上传目标分片
         uses: actions/upload-artifact@v4
         with:
-          name: plugin-packages
+          name: build-dist-${{ steps.target.outputs.id }}
           path: |
-            dist/*.zip
-            dist/nopass-marketplace/.nopass-plugin/marketplace.json
+            dist/fragment.json
+            dist/packages/
           if-no-files-found: error
 
-      - name: 发布 Release（仅 tag）
+      - name: 上传 Claude 市场产物
+        if: steps.target.outputs.arch == 'x86_64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-marketplace-dist
+          path: |
+            dist/claude-marketplace/
+            dist/packages/nopass-agent-plugins-claude-marketplace.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: plugin-release-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载全部分片与 Claude 市场产物
+        uses: actions/download-artifact@v4
+        with:
+          pattern: build-dist-*
+          path: legs
+
+      - name: 下载 Claude 市场产物
+        uses: actions/download-artifact@v4
+        with:
+          name: claude-marketplace-dist
+          path: claude-marketplace
+
+      - name: 合并分片并校验目标完整性
+        run: |
+          python3 packaging/build_plugins.py --merge legs --out merged
+          cp claude-marketplace/nopass-agent-plugins-claude-marketplace.zip merged/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("merged/nopass-marketplace.json").read_text(encoding="utf-8"))
+          print("清单目标集合:", sorted({(a["arch"], a["python"]) for p in m["plugins"] for a in p["artifacts"]}))
+          PY
+
+      - name: 发布插件 tag Release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          plugin="${tag%-v*}"
-          version="${tag#"${plugin}"-v}"
-          asset="dist/${plugin}-agent-plugins-${version}.zip"
-          test -f "$asset"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --generate-notes --title "$tag"
-          gh release upload "$tag" "$asset" dist/nopass-agent-plugins-claude-marketplace.zip --clobber
+          mapfile -t files < <(python3 - "$GITHUB_REF_NAME" <<'PY'
+          import json, sys
+          from pathlib import Path
+          tag = sys.argv[1]
+          plugin, _, version = tag.rpartition("-v")
+          manifest = json.loads(Path("merged/nopass-marketplace.json").read_text(encoding="utf-8"))
+          match = [p for p in manifest["plugins"] if p["name"] == plugin and p["version"] == version]
+          if len(match) != 1:
+              raise SystemExit(f"清单中找不到 {plugin} {version} 对应条目，拒绝发布")
+          for art in match[0]["artifacts"]:
+              p = Path("merged") / art["asset"]
+              if not p.is_file():
+                  raise SystemExit(f"缺少产物 {p}")
+              print(str(p))
+          PY
+          )
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --generate-notes --title "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" \
+            merged/nopass-agent-plugins-claude-marketplace.zip --clobber
 
-      - name: 刷新市场清单发布（仅 tag）
-        # plugins-latest 是滚动Release：永远承载"当前main构建出的全部插件zip +
-        # nopass-marketplace.json"。插件集合、版本与zip摘要都只以这份清单为准，
-        # 下游打包按它取插件，不在下游仓库写死。
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: 刷新滚动 Release（plugins-latest）
+        # plugins-latest 承载当前全部目标 zip + 清单；不在本次集合里的旧 zip 一律清掉。
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag=plugins-latest
-          cp dist/nopass-marketplace/.nopass-plugin/marketplace.json \
-             ./nopass-marketplace.json
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "rolling release $tag 已存在，刷新资产"
-          else
+          gh release view "$tag" >/dev/null 2>&1 || \
             gh release create "$tag" --title "插件最新构建" \
-              --notes "由 build-plugins 自动生成：全部插件zip与nopass-marketplace.json（插件集合、版本、zip与sha256）。下游打包按这份清单取插件。"
-          fi
-          gh release upload "$tag" dist/*.zip nopass-marketplace.json --clobber
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[].name'
+              --notes "由 build-plugins 自动生成：全部目标分平台 zip 与 nopass-marketplace.json（schema /2）。"
+          gh release upload "$tag" merged/*.zip merged/nopass-marketplace.json --clobber
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          repo = os.environ["GITHUB_REPOSITORY"]
+          keep = {p.name for p in Path("merged").glob("*.zip")} | {"nopass-marketplace.json"}
+          rel = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/plugins-latest"]))
+          for a in rel["assets"]:
+              if a["name"] not in keep:
+                  print("删除残留资产:", a["name"])
+                  subprocess.check_call(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}"])
+          PY
 
-      - name: 更新分发分支（仅 tag）
+      - name: 更新分发分支（仅 tag，取本机架构产物）
         if: startsWith(github.ref, 'refs/tags/')
         env:
           TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          import json, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, "packaging")
+          from runtime_target import host_arch
+          arch = host_arch()
+          manifest = json.loads(Path("merged/nopass-marketplace.json").read_text(encoding="utf-8"))
+          root = Path("dist-agent-plugins-branch")
+          for p in manifest["plugins"]:
+              chosen = [a for a in p["artifacts"] if a["arch"] in (arch, "any")]
+              if len(chosen) != 1:
+                  raise SystemExit(f"{p['name']} 在 {arch} 上候选产物数为 {len(chosen)}，拒绝发布")
+              out = root / p["name"]
+              out.mkdir(parents=True)
+              with zipfile.ZipFile(Path("merged") / chosen[0]["asset"]) as zf:
+                  zf.extractall(out)
+          print(f"分发分支取 {arch} 产物")
+          PY
           remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           publish() {
             local src="$1" branch="$2"
@@ -111,5 +257,5 @@ jobs:
             git commit -q -m "chore(release): ${GITHUB_REF_NAME} 插件产物"
             git push -q --force "$remote" "HEAD:refs/heads/$branch"
           }
-          publish "$GITHUB_WORKSPACE/dist/agent-plugins" dist-agent-plugins
-          publish "$GITHUB_WORKSPACE/dist/claude-marketplace" dist-claude-marketplace
+          publish "$GITHUB_WORKSPACE/dist-agent-plugins-branch" dist-agent-plugins
+          publish "$GITHUB_WORKSPACE/claude-marketplace/dist/claude-marketplace" dist-claude-marketplace

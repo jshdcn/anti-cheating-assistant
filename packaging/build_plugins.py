@@ -12,20 +12,24 @@
 上游仓库、目录、commit 与每个文件的 sha256，构建时按 commit 下载并校验后注入
 skills/<name>/<dest>/，缓存落在 .cache/assets/。更新锁文件用 --update-lock。
 
-产物：
-  dist/agent-plugins/<name>/                 每个插件的 Agent Plugins 1.1 目录
-  dist/claude-marketplace/                   Claude Code 市场目录（含全部插件）
-  dist/<name>-agent-plugins-<version>.zip    各插件对应的压缩包
-  dist/nopass-agent-plugins-claude-marketplace.zip
-  dist/nopass-marketplace/.nopass-plugin/marketplace.json
-                                             本仓库自己的插件清单：集合、版本、zip与sha256
-                                             （与 .claude-plugin 同构，条目指向Agent Plugins包）
+产物（单次 --target 构建，产出一个目标的分片）：
+  dist/agent-plugins/<name>/                 当前目标的 Agent Plugins 1.1 目录
+  dist/claude-marketplace/                   Claude Code 市场目录（仅 --with-claude 时生成）
+  dist/packages/<name>-agent-plugins-<version>-<arch>-cp<py>.zip
+                                             带运行时依赖插件的目标包（arch 对应架构、cp<py>对应Python）
+  dist/packages/<name>-agent-plugins-<version>.zip
+                                             无运行时依赖插件的通用包（各平台通用）
+  dist/packages/nopass-agent-plugins-claude-marketplace.zip（--with-claude 时）
+  dist/fragment.json                         当前目标分片清单（含每项 zip 的 arch/python/asset/bytes/sha256）
+
+产物（--merge 汇总多个目标分片）：
+  <out>/<asset>.zip                          汇总后的全部插件 zip
+  <out>/nopass-marketplace.json              schema=nopass-plugin-marketplace/2，每插件含 artifacts 列表
 
 用法：
-  python3 packaging/build_plugins.py                # 构建（按锁文件拉取外部产物）
-  python3 packaging/build_plugins.py --check        # 构建并做 Agent Plugins schema 校验
-  python3 packaging/build_plugins.py --offline      # 只用本地缓存，不联网
-  python3 packaging/build_plugins.py --update-lock  # 把锁文件更新到上游最新产物
+  python3 packaging/build_plugins.py --target x86_64-cp314 --check --with-claude
+  python3 packaging/build_plugins.py --merge legs --out merged
+  python3 packaging/build_plugins.py --update-lock  # 更新 assets.lock.json（外部资料产物）
 """
 
 from __future__ import annotations
@@ -44,6 +48,16 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from check_site_packages import check_plugin_dir
+from runtime_target import (
+    find_lock_targets,
+    host_arch,
+    host_py_version,
+    parse_target_id,
+    py_tag,
+    target_id,
+)
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS_DIR = ROOT / "plugins"
 DIST = ROOT / "dist"
@@ -58,7 +72,8 @@ SKILL_ITEMS = ("SKILL.md", "references", "scripts")
 # 随插件运行时一起打包的内容（相对插件目录）
 RUNTIME_ITEMS = ("bin", "site-packages", "licenses")
 COPY_IGNORE = ("__pycache__", ".DS_Store", "*.pyc")
-NOPASS_MARKETPLACE_SCHEMA = "nopass-plugin-marketplace/1"
+NOPASS_MARKETPLACE_SCHEMA = "nopass-plugin-marketplace/2"
+FRAGMENT_SCHEMA = "nopass-plugin-build-fragment/1"
 LOCK_NAME = "assets.lock.json"
 RAW_BASE = "https://raw.githubusercontent.com"
 UA = "nopass-agent-plugins-build"
@@ -373,6 +388,26 @@ def prepare_skill(
             target.write_text(new_text, encoding="utf-8")
 
 
+def check_runtime_for_target(plugin_dir: Path, target: tuple[str, str]) -> bool:
+    """校验当前插件对目标平台的锁与已解包依赖是否齐备，返回是否为带锁运行时插件。
+
+    没有任何运行时锁文件的插件视为通用插件；有锁但缺当前目标锁、或未先运行
+    vendor_runtime.py 解包依赖的，直接报错中止，绝不产出“空 site-packages”包。
+    """
+    arch, py_version = target
+    lock_targets = find_lock_targets(plugin_dir)
+    if not lock_targets:
+        return False
+    if (arch, py_version) not in lock_targets:
+        available = ", ".join(target_id(a, p) for a, p in lock_targets)
+        fail(f"{plugin_dir.name} 缺少目标 {target_id(arch, py_version)} 的运行时锁文件"
+             f"（已有：{available}）；不能降级为空依赖包")
+    sp = plugin_dir / "site-packages"
+    if not sp.is_dir() or not any(sp.iterdir()):
+        fail(f"{plugin_dir.name} 缺少已解包的 site-packages，请先运行 packaging/vendor_runtime.py")
+    return True
+
+
 def prepare_runtime(plugin_dir: Path, dest_root: Path) -> None:
     """复制插件自带运行时目录：启动脚本、vendor依赖和许可证。"""
     for item in RUNTIME_ITEMS:
@@ -414,7 +449,9 @@ def build_agent_plugins(
     version: str,
     skill_name: str,
     offline: bool,
+    target: tuple[str, str],
 ) -> Path:
+    check_runtime_for_target(plugin_dir, target)
     out = DIST / "agent-plugins" / meta["name"]
     if out.exists():
         shutil.rmtree(out)
@@ -430,7 +467,9 @@ def build_agent_plugins(
     return out
 
 
-def build_claude_marketplace(plugins: list[tuple[dict, dict]], offline: bool) -> Path:
+def build_claude_marketplace(
+    plugins: list[tuple[dict, dict]], offline: bool, target: tuple[str, str]
+) -> Path:
     out = DIST / "claude-marketplace"
     if out.exists():
         shutil.rmtree(out)
@@ -446,6 +485,7 @@ def build_claude_marketplace(plugins: list[tuple[dict, dict]], offline: bool) ->
         # Claude 的 .mcp.json 与 Agent Plugins 的 mcpServers 同构，streamable-http 是 http 的合法别名
         if meta.get("mcpServers"):
             write_json(plugin_dir_out / ".mcp.json", {"mcpServers": meta["mcpServers"]})
+        check_runtime_for_target(plugin_dir, target)
         prepare_skill(plugin_dir, plugin_dir_out / "skills" / skill["name"], offline=offline)
         prepare_runtime(plugin_dir, plugin_dir_out)
         (plugin_dir_out / "assets").mkdir(parents=True, exist_ok=True)
@@ -578,33 +618,238 @@ def _git_commit() -> str:
         return ""
 
 
-def write_nopass_marketplace(plugins: list[tuple[dict, dict]]) -> Path:
-    """写本仓库自己的插件清单：与 .claude-plugin 同构，条目指向 Agent Plugins 包。
+def build_target(
+    arch: str,
+    py_version: str,
+    offline: bool,
+    check: bool,
+    with_claude: bool,
+    dist_dir: Path = DIST,
+) -> Path:
+    """构建单个目标平台的分片：插件目录、zip、fragment.json，返回分片路径。"""
+    global DIST
+    old_dist = DIST
+    DIST = dist_dir
+    done = False
+    try:
+        target = (arch, py_version)
+        host = (host_arch(), host_py_version())
+        if target != host:
+            fail(
+                f"拒绝在 {target_id(*host)} 机器上构建 {target_id(arch, py_version)} 分片："
+                "分片必须在目标原生环境构建并逐个加载 .so，跨平台只能生成锁"
+                "（packaging/lock_runtime.py），不能跨目标打包"
+            )
+        plugins = load_plugins()
+        validate_tag(plugins)
 
-    Claude 的市场清单描述的是 Claude 目录（.claude-plugin/、.mcp.json），与
-    NoPass Agent 要打的 Agent Plugins zip 不是同一份东西，硬塞字段只会让两边都
-    名实不符；这里用同一套结构单独描述 Agent Plugins 产物：集合、版本、zip与sha256。
+        if DIST.exists():
+            shutil.rmtree(DIST)
+        (DIST / "packages").mkdir(parents=True)
+
+        frag_plugins = []
+        for meta, skill in plugins:
+            name = meta["name"]
+            version = meta["version"]
+            plugin_dir = PLUGINS_DIR / name
+            has_runtime = check_runtime_for_target(plugin_dir, target)
+            ap_dir = build_agent_plugins(plugin_dir, meta, version, skill["name"], offline, target)
+            # 版本/平台校验不通过就到此为止：直接拒绝打包，不留任何产物
+            check_plugin_dir(str(ap_dir))
+            if has_runtime:
+                zip_name = f"{name}-agent-plugins-{version}-{arch}-{py_tag(py_version)}.zip"
+                art_meta = {
+                    "arch": arch,
+                    "python": py_version,
+                    "abi": py_tag(py_version),
+                    "asset": zip_name,
+                    "bytes": 0,
+                    "sha256": "",
+                }
+            else:
+                zip_name = f"{name}-agent-plugins-{version}.zip"
+                art_meta = {
+                    "arch": "any",
+                    "python": "any",
+                    "abi": "any",
+                    "asset": zip_name,
+                    "bytes": 0,
+                    "sha256": "",
+                }
+            zip_path = DIST / "packages" / zip_name
+            zip_dir(ap_dir, zip_path)
+            art_meta["bytes"] = zip_path.stat().st_size
+            art_meta["sha256"] = sha256_file(zip_path)
+            frag_plugins.append({
+                "name": name,
+                "displayName": meta["displayName"],
+                "version": version,
+                "description": meta["description"],
+                "artifact": art_meta,
+            })
+
+        if with_claude:
+            cl_dir = build_claude_marketplace(plugins, offline, target)
+            zip_dir(cl_dir, DIST / "packages" / "nopass-agent-plugins-claude-marketplace.zip")
+
+        if check:
+            check_agent_plugins(plugins)
+
+        fragment = {
+            "schema": FRAGMENT_SCHEMA,
+            "target": {
+                "arch": arch,
+                "python": py_version,
+                "abi": py_tag(py_version),
+            },
+            "plugins": frag_plugins,
+        }
+        frag_path = DIST / "fragment.json"
+        frag_path.write_text(json.dumps(fragment, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"[build-plugins] {target_id(arch, py_version)} 分片 {frag_path}")
+        for item in frag_plugins:
+            a = item["artifact"]
+            print(f"[build-plugins] {item['name']} {item['version']} -> {a['asset']} ({a['arch']}, py={a['python']})")
+        done = True
+        return frag_path
+    finally:
+        if not done:
+            shutil.rmtree(DIST, ignore_errors=True)
+            print("[build-plugins] 构建中止，已清空本次产物目录")
+        DIST = old_dist
+
+
+def merge_fragments(roots: list[Path], out_dir: Path, plugins_root: Path | None = None) -> Path:
+    """合并多个目标分片并产出总清单 nopass-marketplace.json（schema /2）。
+
+    fail-closed 规则：
+      - 每个分片必须包含仓库中全部插件，且版本一致；
+      - 带运行时锁的插件：合并后的 (arch, python) 集合必须与仓库里该插件的
+        runtime.lock.*.json 目标集合完全一致，少一个目标或多一个目标都中止；
+      - 无运行时锁的通用插件：必须只有一个 arch=any 的通用产物；
+      - 每个 zip 重新计算 sha256/bytes 并与分片记录核对。
     """
-    out_dir = DIST / "nopass-marketplace" / ".nopass-plugin"
+    frag_files: list[Path] = []
+    for root in roots:
+        frag_files.extend(sorted(root.rglob("fragment.json")))
+    if not frag_files:
+        fail(f"--merge 在 {roots} 下没有找到 fragment.json")
+
+    fragments: list[tuple[Path, dict]] = []
+    for fp in frag_files:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("schema") != FRAGMENT_SCHEMA:
+            fail(f"分片格式不符：{fp}")
+        t = data.get("target") or {}
+        t_arch, t_py = t.get("arch") or "", t.get("python") or ""
+        if not t_arch or not t_py or t.get("abi") != py_tag(t_py):
+            fail(f"分片 target 字段不合法：{fp} {t}")
+        fragments.append((fp.parent, data))
+
+    base_plugins = plugins_root if plugins_root is not None else ROOT / "plugins"
+    plugin_dirs = [p for p in sorted(base_plugins.iterdir()) if p.is_dir() and (p / "plugin-meta.json").is_file()]
+    repo_plugins: dict[str, dict] = {}
+    for pdir in plugin_dirs:
+        meta = json.loads((pdir / "plugin-meta.json").read_text(encoding="utf-8"))
+        repo_plugins[meta["name"]] = meta
+    expected_names = set(repo_plugins)
+
+    # 按插件名聚合产物
+    by_plugin: dict[str, dict] = {name: {} for name in expected_names}
+    seen_targets: dict[tuple, str] = {}
+    for frag_dir, data in fragments:
+        items = data.get("plugins") or []
+        names = [item.get("name") for item in items]
+        if len(names) != len(set(names)) or set(names) != expected_names:
+            fail(f"分片 {frag_dir} 插件集合与仓库不一致：期望 {sorted(expected_names)}，实际 {sorted(n for n in names if n)}")
+        for item in items:
+            name = item["name"]
+            meta = repo_plugins[name]
+            if item.get("version") != meta["version"]:
+                fail(f"插件 {name} 分片版本 {item.get('version')} 与仓库 {meta['version']} 不一致")
+            a = item.get("artifact") or {}
+            for key in ("arch", "python", "abi", "asset", "sha256"):
+                if not isinstance(a.get(key), str) or not a[key]:
+                    fail(f"插件 {name} 分片 artifact 缺少 {key}")
+            if os.path.basename(a["asset"]) != a["asset"]:
+                fail(f"插件 {name} artifact 资产名不合法：{a['asset']!r}")
+            is_universal = a["arch"] == "any"
+            if is_universal and not (a["python"] == "any" and a["abi"] == "any"):
+                fail(f"插件 {name} 通用产物必须 arch/python/abi 均为 any：{a}")
+            if not is_universal:
+                key_t = (a["arch"], a["python"])
+                if a["abi"] != py_tag(a["python"]):
+                    fail(f"插件 {name} artifact abi 与 python 不符：{a}")
+                ukey = (name, a["arch"], a["python"])
+                if ukey in seen_targets:
+                    fail(f"插件 {name} 目标 {key_t} 在多个分片中重复出现")
+                seen_targets[ukey] = str(frag_dir)
+            key = ("any", "any") if is_universal else (a["arch"], a["python"])
+            by_plugin[name].setdefault(key, []).append((frag_dir, item, a))
+
     out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob("*.zip"):
+        old.unlink()
+
     entries = []
     owner = None
-    for meta, _skill in plugins:
-        name = meta["name"]
-        version = meta["version"]
-        asset = DIST / f"{name}-agent-plugins-{version}.zip"
-        if not asset.is_file():
-            fail(f"清单缺少产物：{asset.relative_to(ROOT)}")
-        owner = owner or meta["author"]
-        entries.append({
+    for name in sorted(expected_names):
+        meta = repo_plugins[name]
+        owner = owner or meta.get("author", "")
+        plugin_dir = base_plugins / name
+        lock_targets = set(find_lock_targets(plugin_dir))
+        groups = by_plugin[name]
+        if lock_targets:
+            if ("any", "any") in groups:
+                fail(f"插件 {name} 有运行时锁，不应出现通用 any 产物")
+            got_targets = {k for k in groups if k != ("any", "any")}
+            if got_targets != lock_targets:
+                missing = sorted(lock_targets - got_targets)
+                extra = sorted(got_targets - lock_targets)
+                fail(f"插件 {name} 目标产物不完整：缺少目标 {missing}，多出目标 {extra}；已中止")
+        else:
+            if set(groups) != {("any", "any")}:
+                fail(f"无运行时锁的通用插件 {name} 必须只有一个 any 产物，实际键：{list(groups)}")
+
+        artifacts = []
+        used_assets = set()
+        for key in sorted(groups, key=lambda k: ("" if k[0] == "any" else k[0], "" if k[1] == "any" else k[1])):
+            occurrences = groups[key]
+            frag_dir, item, a = occurrences[0]
+            asset_name = a["asset"]
+            zip_path = frag_dir / "packages" / asset_name
+            if not zip_path.is_file():
+                fail(f"分片 {frag_dir} 缺少产物 zip：{zip_path}")
+            real_bytes = zip_path.stat().st_size
+            real_sha = sha256_file(zip_path)
+            if real_bytes != a["bytes"] or real_sha != a["sha256"]:
+                fail(f"{asset_name} 与分片记录的 bytes/sha256 不一致（文件损坏或分片不匹配）")
+            for other_frag, other_item, other_a in occurrences[1:]:
+                if other_a["asset"] != asset_name:
+                    fail(f"通用插件 {name} 在不同分片产出了不同文件名：{asset_name} vs {other_a['asset']}")
+            if asset_name in used_assets:
+                fail(f"产物文件名冲突：{asset_name}")
+            used_assets.add(asset_name)
+            shutil.copy2(zip_path, out_dir / asset_name)
+            out_art = {
+                "arch": a["arch"],
+                "python": a["python"],
+                "abi": a["abi"],
+                "asset": asset_name,
+                "bytes": real_bytes,
+                "sha256": real_sha,
+            }
+            artifacts.append(out_art)
+
+        entry = {
             "name": name,
             "displayName": meta["displayName"],
-            "version": version,
+            "version": meta["version"],
             "description": meta["description"],
-            "asset": asset.name,
-            "bytes": asset.stat().st_size,
-            "sha256": sha256_file(asset),
-        })
+            "artifacts": artifacts,
+        }
+        entries.append(entry)
+
     manifest = {
         "schema": NOPASS_MARKETPLACE_SCHEMA,
         "name": CLAUDE_MARKETPLACE_NAME,
@@ -612,22 +857,34 @@ def write_nopass_marketplace(plugins: list[tuple[dict, dict]]) -> Path:
         "owner": {"name": owner["name"], "url": owner["url"]},
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source": {"repo": _repo_slug(), "commit": _git_commit()},
-        "plugins": sorted(entries, key=lambda item: item["name"]),
+        "plugins": entries,
     }
-    dest = out_dir / "marketplace.json"
-    dest.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8")
-    print(f"[build-plugins] {dest.relative_to(ROOT)} ({len(entries)} 个插件)")
+    dest = out_dir / "nopass-marketplace.json"
+    dest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"[build-plugins] 合并完成：{dest}（{len(entries)} 个插件，{len(list(out_dir.glob('*.zip')))} 个 zip）")
     return dest
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true", help="构建后做 Agent Plugins schema 校验（需 jsonschema）")
+    ap.add_argument("--target", default=None,
+                    help="构建目标 <arch>-cp<py>（默认当前机器架构 + 当前Python版本）")
+    ap.add_argument("--check", dest="check", action="store_true", default=True,
+                    help="构建后做 Agent Plugins schema 校验（默认开启，需 jsonschema）")
+    ap.add_argument("--no-check", dest="check", action="store_false",
+                    help="跳过 schema 校验（不推荐，版本/结构不符的包会被放过）")
+    ap.add_argument("--with-claude", action="store_true", help="同时构建 Claude 市场目录与 zip")
     ap.add_argument("--offline", action="store_true", help="只使用本地缓存，不联网下载外部产物")
     ap.add_argument("--update-lock", action="store_true", help="把插件的 assets.lock.json 更新到上游最新产物")
+    ap.add_argument("--merge", nargs="+", default=None, metavar="DIR",
+                    help="合并模式：指定一个或多个包含 fragment.json 的目录，产出总清单与全部 zip")
+    ap.add_argument("--out", default=str(DIST / "release-packages"),
+                    help="--merge 模式的输出目录（默认 dist/release-packages）")
     args = ap.parse_args()
+
+    if args.merge:
+        merge_fragments([Path(d) for d in args.merge], Path(args.out))
+        return
 
     if args.update_lock:
         changed = False
@@ -639,32 +896,12 @@ def main() -> None:
         print("[build-plugins] " + ("锁文件有变化，请提交并开 PR" if changed else "锁文件已是最新"))
         return
 
-    plugins = load_plugins()
-    validate_tag(plugins)
-
-    if DIST.exists():
-        shutil.rmtree(DIST)
-    DIST.mkdir(parents=True)
-
-    for meta, skill in plugins:
-        plugin_dir = PLUGINS_DIR / meta["name"]
-        version = meta["version"]
-        ap_dir = build_agent_plugins(plugin_dir, meta, version, skill["name"], args.offline)
-        zip_dir(ap_dir, DIST / f"{meta['name']}-agent-plugins-{version}.zip")
-
-    cl_dir = build_claude_marketplace(plugins, args.offline)
-    zip_dir(cl_dir, DIST / "nopass-agent-plugins-claude-marketplace.zip")
-
-    write_nopass_marketplace(plugins)
-
-    if args.check:
-        check_agent_plugins(plugins)
-
-    print(f"[build-plugins] 插件数 {len(plugins)}")
-    for meta, _skill in plugins:
-        print(f"[build-plugins] {meta['name']} {meta['version']}")
-    for p in sorted(DIST.glob("*.zip")):
-        print(f"[build-plugins] {p.relative_to(ROOT)} ({p.stat().st_size} bytes)")
+    if args.target:
+        arch, py_version = parse_target_id(args.target)
+    else:
+        arch, py_version = host_arch(), host_py_version()
+        print(f"[build-plugins] 未指定 --target，按当前环境构建 {target_id(arch, py_version)}")
+    build_target(arch, py_version, args.offline, args.check, args.with_claude)
 
 
 if __name__ == "__main__":

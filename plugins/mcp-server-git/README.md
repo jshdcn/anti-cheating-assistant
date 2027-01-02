@@ -19,4 +19,4 @@
 
 ## 依赖
 
-运行时Python依赖放在插件`site-packages/`，启动脚本把该目录加入`PYTHONPATH`。原生wheel按构建架构锁定；跨架构构建时需要重新下载对应wheel并校验摘要。
+运行时Python依赖放在插件`site-packages/`，启动脚本把该目录加入`PYTHONPATH`。原生wheel按 `runtime.lock.<arch>-cp<py>.json` 分目标锁定（当前覆盖 `x86_64-cp314` 与 `aarch64-cp314`），每个包只含对应架构和 Python ABI 的二进制扩展；缺少当前目标锁时构建直接失败，绝不产出空依赖包。
