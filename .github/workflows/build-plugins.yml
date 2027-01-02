@@ -8,6 +8,7 @@ on:
     paths:
       - "plugins/**"
       - "packaging/**"
+      - "tests/**"
       - "LICENSE"
       - ".github/workflows/build-plugins.yml"
   push:
@@ -27,21 +28,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: 安装系统 schema 校验依赖与运行命令
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-jsonschema curl git
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: 下载并校验插件运行时依赖
-        run: python3 packaging/vendor_runtime.py
+      - name: 运行标准库插件测试
+        run: /usr/bin/python3 -m unittest discover -s tests -v
 
       - name: 构建 + Agent Plugins schema 校验
-        run: |
-          python3 -m pip install --quiet jsonschema
-          python3 packaging/build_plugins.py --check
+        run: /usr/bin/python3 packaging/build_plugins.py --check
 
       - name: Claude 插件与市场校验
         run: |

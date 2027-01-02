@@ -1,8 +1,6 @@
 .DS_Store
 .cache/
 __pycache__/
-plugins/*/site-packages/
-plugins/*/licenses/
 
 # 插件构建产物（CI 生成）
 dist/
