@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "fetch": {
+      "type": "stdio",
+      "command": "./bin/mcp-server-fetch",
+      "args": [
+        "--transport",
+        "stdio",
+        "--no-readability-js",
+        "--timeout-ms",
+        "20000"
+      ],
+      "env": {
+        "PYTHONPATH": "${PLUGIN_ROOT}/site-packages"
+      }
+    }
+  }
+}

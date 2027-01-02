@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "git": {
+      "type": "stdio",
+      "command": "./bin/mcp-server-git",
+      "args": [
+        "--transport",
+        "stdio"
+      ],
+      "env": {
+        "PYTHONPATH": "${PLUGIN_ROOT}/site-packages"
+      }
+    }
+  }
+}

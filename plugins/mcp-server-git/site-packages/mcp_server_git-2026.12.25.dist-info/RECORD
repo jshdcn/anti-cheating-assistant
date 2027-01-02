@@ -1,0 +1,10 @@
+mcp_server_git/__init__.py,sha256=bmRWiW_KJamnjyur-aTKyMvhvQ84W5xP-Tw3zBQH0dM,1532
+mcp_server_git/__main__.py,sha256=hsKGEXubWAgg4lB38E1tKJ3ZZp8FOFK8W1CT0-i8SR8,55
+mcp_server_git/py.typed,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+mcp_server_git/server.py,sha256=VCo_QN028WyRAb2Q8eC7QgzTMSgy7nTMgspdYw6IKug,89099
+mcp_server_git/transport.py,sha256=EYJbG2xzRIUPnwo_hTErJve9djgcoYeqWSlEyB6pDSo,3496
+mcp_server_git-2026.12.25.dist-info/METADATA,sha256=gALVsvyWVnG_YNYYyUFse7PnTWQLb9MaWwoNGUANja8,36621
+mcp_server_git-2026.12.25.dist-info/WHEEL,sha256=2iZrJkDIkeDh0k9SikKMqFuRP-ua6mb4Ir1AsER4BEw,87
+mcp_server_git-2026.12.25.dist-info/entry_points.txt,sha256=lNDfXZzZdY33F_H2B1kgXXeORLmy5YYmrFfbDAoy4DY,55
+mcp_server_git-2026.12.25.dist-info/licenses/LICENSE,sha256=jMfG4zsk7U7o_MzDPszxAlSdBPpMuXN87Ml3Da0QgP8,1059
+mcp_server_git-2026.12.25.dist-info/RECORD,,

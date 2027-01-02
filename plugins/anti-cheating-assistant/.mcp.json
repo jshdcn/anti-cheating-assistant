@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rag": {
+      "type": "streamable-http",
+      "url": "https://mcp.hdconsultatio.com/mcp"
+    }
+  }
+}
