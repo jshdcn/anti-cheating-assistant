@@ -50,6 +50,24 @@ def load_lock(plugin_dir: Path) -> dict:
     return lock
 
 
+def lock_constraints(expected: dict) -> list:
+    """把锁定wheel的文件名还原成 name==version 约束，钉住整棵依赖树。
+
+    只钉根包时，传递依赖会被解析到 PyPI 当天的最新版本：上游一发新版
+    （pycparser 3.12→3.13、regex 2026.12.32→2027.1.1），锁文件整体失效。
+    这里按锁里的文件名反推约束，让解析结果必须落在锁定的版本上。
+    """
+    lines = []
+    for filename in expected:
+        stem = filename[:-4] if filename.endswith(".whl") else filename
+        parts = stem.split("-")
+        if len(parts) not in (5, 6) or not parts[0] or not parts[1]:
+            fail(f"wheel文件名无法解析：{filename}")
+        name = parts[0].replace("_", "-")
+        lines.append(f"{name}=={parts[1]}")
+    return sorted(lines)
+
+
 def vendor_plugin(plugin_dir: Path) -> None:
     lock = load_lock(plugin_dir)
     if not lock:
@@ -82,6 +100,9 @@ def vendor_plugin(plugin_dir: Path) -> None:
 
     with tempfile.TemporaryDirectory(prefix="nopass-plugin-wheels-") as tmp:
         tmp_dir = Path(tmp)
+        constraints = tmp_dir / "constraints.txt"
+        constraints.write_text(
+            "\n".join(lock_constraints(expected)) + "\n", encoding="utf-8")
         cmd = [
             sys.executable,
             "-m",
@@ -92,6 +113,8 @@ def vendor_plugin(plugin_dir: Path) -> None:
             py_version,
             "--platform",
             PLATFORM_TO_PIP[arch],
+            "-c",
+            str(constraints),
             "-d",
             str(tmp_dir),
             f"{package}=={version}",
