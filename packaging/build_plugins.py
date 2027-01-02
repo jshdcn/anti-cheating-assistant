@@ -17,6 +17,9 @@ skills/<name>/<dest>/，缓存落在 .cache/assets/。更新锁文件用 --updat
   dist/claude-marketplace/                   Claude Code 市场目录（含全部插件）
   dist/<name>-agent-plugins-<version>.zip    各插件对应的压缩包
   dist/nopass-agent-plugins-claude-marketplace.zip
+  dist/nopass-marketplace/.nopass-plugin/marketplace.json
+                                             本仓库自己的插件清单：集合、版本、zip与sha256
+                                             （与 .claude-plugin 同构，条目指向Agent Plugins包）
 
 用法：
   python3 packaging/build_plugins.py                # 构建（按锁文件拉取外部产物）
@@ -55,6 +58,7 @@ SKILL_ITEMS = ("SKILL.md", "references", "scripts")
 # 随插件运行时一起打包的内容（相对插件目录）
 RUNTIME_ITEMS = ("bin", "site-packages", "licenses")
 COPY_IGNORE = ("__pycache__", ".DS_Store", "*.pyc")
+NOPASS_MARKETPLACE_SCHEMA = "nopass-plugin-marketplace/1"
 LOCK_NAME = "assets.lock.json"
 RAW_BASE = "https://raw.githubusercontent.com"
 UA = "nopass-agent-plugins-build"
@@ -544,6 +548,80 @@ def check_agent_plugins(plugins: list[tuple[dict, dict]]) -> None:
                         fail(f"注入产物 {p.relative_to(DIST)} 与锁文件 sha256 不一致")
 
 
+def _repo_slug() -> str:
+    """插件仓库owner/name：优先CI环境变量，其次git remote。"""
+    slug = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if slug:
+        return slug
+    try:
+        out = subprocess.run(
+            ["git", "config", "--get", "remote.origin.url"],
+            cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    for prefix in ("https://github.com/", "http://github.com/",
+                   "git@github.com:"):
+        if out.startswith(prefix):
+            out = out[len(prefix):]
+            break
+    if out.endswith(".git"):
+        out = out[:-4]
+    return out.strip("/")
+
+
+def _git_commit() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def write_nopass_marketplace(plugins: list[tuple[dict, dict]]) -> Path:
+    """写本仓库自己的插件清单：与 .claude-plugin 同构，条目指向 Agent Plugins 包。
+
+    Claude 的市场清单描述的是 Claude 目录（.claude-plugin/、.mcp.json），与
+    NoPass Agent 要打的 Agent Plugins zip 不是同一份东西，硬塞字段只会让两边都
+    名实不符；这里用同一套结构单独描述 Agent Plugins 产物：集合、版本、zip与sha256。
+    """
+    out_dir = DIST / "nopass-marketplace" / ".nopass-plugin"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    entries = []
+    owner = None
+    for meta, _skill in plugins:
+        name = meta["name"]
+        version = meta["version"]
+        asset = DIST / f"{name}-agent-plugins-{version}.zip"
+        if not asset.is_file():
+            fail(f"清单缺少产物：{asset.relative_to(ROOT)}")
+        owner = owner or meta["author"]
+        entries.append({
+            "name": name,
+            "displayName": meta["displayName"],
+            "version": version,
+            "description": meta["description"],
+            "asset": asset.name,
+            "bytes": asset.stat().st_size,
+            "sha256": sha256_file(asset),
+        })
+    manifest = {
+        "schema": NOPASS_MARKETPLACE_SCHEMA,
+        "name": CLAUDE_MARKETPLACE_NAME,
+        "description": "NoPass Agent 扩展仓库插件清单（韩冬 / 北京挹江科技）",
+        "owner": {"name": owner["name"], "url": owner["url"]},
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "source": {"repo": _repo_slug(), "commit": _git_commit()},
+        "plugins": sorted(entries, key=lambda item: item["name"]),
+    }
+    dest = out_dir / "marketplace.json"
+    dest.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8")
+    print(f"[build-plugins] {dest.relative_to(ROOT)} ({len(entries)} 个插件)")
+    return dest
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="构建后做 Agent Plugins schema 校验（需 jsonschema）")
@@ -576,6 +654,8 @@ def main() -> None:
 
     cl_dir = build_claude_marketplace(plugins, args.offline)
     zip_dir(cl_dir, DIST / "nopass-agent-plugins-claude-marketplace.zip")
+
+    write_nopass_marketplace(plugins)
 
     if args.check:
         check_agent_plugins(plugins)
