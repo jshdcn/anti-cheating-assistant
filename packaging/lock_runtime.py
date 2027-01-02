@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 
 from runtime_target import (
-    DEFAULT_TARGETS,
+    host_target,
     abi_args,
     find_lock_files,
     lock_name,
@@ -114,8 +114,9 @@ def generate_lock(plugin_dir: Path, target: str, upstream: dict) -> Path:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--targets", nargs="+", default=list(DEFAULT_TARGETS),
-                    help=f"目标列表，默认 {' '.join(DEFAULT_TARGETS)}")
+    ap.add_argument("--targets", nargs="+", default=[host_target()],
+                    help="目标列表，默认当前主机实测目标（如 aarch64-cp314）；"
+                         "要加别的平台再显式指定")
     ap.add_argument("--plugin", action="append", default=None, help="只处理指定插件（可重复）")
     ap.add_argument("--package", default=None, help="覆盖/首次指定上游包名")
     ap.add_argument("--version", default=None, help="覆盖/首次指定上游版本")

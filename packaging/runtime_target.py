@@ -18,8 +18,8 @@ PLATFORM_TO_PIP = {
     "aarch64": "manylinux2014_aarch64",
 }
 
-# 当前正式支持的目标：与宿主CI跑手及生产环境保持一致（系统python3为3.14）
-DEFAULT_TARGETS = ("x86_64-cp314", "aarch64-cp314")
+# 目标平台不在仓库里声明：由构建主机实测（platform.machine() + 解释器版本），
+# 仓库里实际存在哪些 runtime.lock.<arch>-cp<py>.json 就是当前支持的目标集合。
 
 LOCK_NAME_RE = re.compile(r"^runtime\.lock\.([a-z0-9_]+)-(cp\d+)\.json$")
 TARGET_ID_RE = re.compile(r"^([a-z0-9_]+)-(cp\d+)$")
@@ -74,6 +74,11 @@ def host_arch() -> str:
 
 def host_py_version() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}"
+
+
+def host_target() -> str:
+    """当前构建主机的目标标识，如 aarch64-cp314。"""
+    return target_id(host_arch(), host_py_version())
 
 
 def find_lock_files(plugin_dir: Path) -> list[Path]:

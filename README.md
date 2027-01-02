@@ -76,9 +76,9 @@ nopass-agent-plugins/
 
 ## stdio Python依赖锁
 
-含编译型 `.so` 的插件不能打通用 `all` 包跨架构复用：锁文件按目标平台拆分命名为 `plugins/<name>/runtime.lock.<arch>-cp<py>.json`（如 `runtime.lock.x86_64-cp314.json`、`runtime.lock.aarch64-cp314.json`），当前构建目标为 Linux `x86_64` 与 `aarch64`、Python `3.14`（`cp314`）。
+含编译型 `.so` 的插件不能打通用 `all` 包跨架构复用：锁文件按目标平台拆分命名为 `plugins/<name>/runtime.lock.<arch>-cp<py>.json`（如 `runtime.lock.x86_64-cp314.json`）。**目标平台不在仓库里声明**，由构建主机实测决定：跑手的 `platform.machine()` 与系统 `python3` 版本就是目标，仓库里实际存在哪几份锁文件，就代表当前支持哪些目标。发行版升级导致 Python 大版本变化时，用新目标的锁文件**替换**旧的（不累积多代共存），并把构建机器同步到同一发行版。
 
-- 生成或更新锁：执行 `python3 packaging/lock_runtime.py`（默认生成 `packaging/runtime_target.py` 里 `DEFAULT_TARGETS` 的全部目标；可加 `--plugin <目录名>` 限定插件）。可在任意架构机器上生成另一架构的锁（通过 `pip download --platform manylinux2014_<arch> --python-version <py> --abi cp<py> --abi abi3 --only-binary=:all:` 解析）。
+- 生成或更新锁：执行 `python3 packaging/lock_runtime.py`（默认就是当前主机的实测目标；要补另一平台再显式 `--targets <arch>-cp<py>`，可加 `--plugin <目录名>` 限定插件）。跨平台生成依靠 `pip download --platform manylinux2014_<arch> --python-version <py> --abi cp<py> --abi abi3 --only-binary=:all:` 解析，不需要目标机器在场。
 - 解包依赖：执行 `python3 packaging/vendor_runtime.py --arch <arch> --python <py>`，先清空旧的 `site-packages/` 与 `licenses/`，再按对应目标锁逐个校验 `sha256` 和 `size` 后解包。没有 `runtime.lock.*.json` 的插件视为纯 Python/通用插件（如 `anti-cheating-assistant`），不生成 `site-packages/`；**有锁但缺当前目标锁时直接报错中止，绝不产出空依赖包**。
 - `site-packages/` 和 `licenses/` 被 `.gitignore` 排除，不进仓库正文；同一轮构建只解包一种目标，切换目标前必须重跑对应目标的 `vendor_runtime.py`（或交给 CI 分平台原生跑手各自执行）。
 
@@ -97,7 +97,7 @@ git diff plugins/*/assets.lock.json
 
 打包分两步：**先分平台构建分片，再合并出唯一总清单**。
 
-1. 单目标分片：`python3 packaging/build_plugins.py --target x86_64-cp314 --check`（可加 `--with-claude` 同时产出 Claude 市场目录与 zip）。每个目标在各自的 `dist/` 下生成：
+1. 单目标分片：`python3 packaging/build_plugins.py --check`（省略 `--target` 即按当前主机实测目标；要构建别的目标才显式给 `--target <arch>-cp<py>`，可加 `--with-claude` 同时产出 Claude 市场目录与 zip）。每个目标在各自的 `dist/` 下生成：
    - `dist/agent-plugins/<插件名>/`：Agent Plugins 1.1 插件目录（含该目标的 `site-packages/` 与 `licenses/`）
    - `dist/packages/<插件名>-agent-plugins-<版本>-<arch>-cp<py>.zip`：带运行时锁插件的分平台包；通用插件（无运行时锁）仍叫 `<插件名>-agent-plugins-<版本>.zip`
    - `dist/fragment.json`：本分片清单（schema `nopass-plugin-build-fragment/1`），记录每个插件的版本、`(arch, python, abi)`、资产名、`bytes` 和 `sha256`
@@ -106,11 +106,11 @@ git diff plugins/*/assets.lock.json
    - `.claude-plugin/marketplace.json`（Claude Code 用）与 `nopass-marketplace.json`（NoPass Agent 用）各管一边，**NoPass Agent 只认 `nopass-marketplace.json`**。`/2` 与旧的 `/1` 不兼容，旧版宿主只认 `/1` 会明确报错中止，不会拿错包；宿主需配套支持 `/2` 后才会按本机架构与 Python 版本选包并写入正确的 deb `Architecture`。
 
 CI（`build-plugins`）行为：
-- PR 与 main 构建：`build` 矩阵在 `ubuntu-26.04`（x86_64）和 `ubuntu-26.04-arm`（aarch64）原生跑手上分别用系统 Python 3.14 跑单测、`vendor_runtime`、分片构建 + schema 校验，并用 `check_site_packages.py` 在本机解释器下逐个真实 import 包内 `.so`；x86_64 腿额外做 Claude `plugin validate --strict`。`release` job 只在 tag 或 `workflow_dispatch` 时运行。
+- PR 与 main 构建：`build` 矩阵**只声明跑手**（`ubuntu-26.04`、`ubuntu-26.04-arm`），每台机器先探测自己的 `platform.machine()` 与系统 `python3` 版本得出目标，再跑单测、锁齐备校验、`vendor_runtime`、分片构建 + schema 校验，并用 `check_site_packages.py` 在本机解释器下逐个真实 import 包内 `.so`；`x86_64` 那条腿额外做 Claude `plugin validate --strict`。如果某台机器的目标还没有对应锁文件，构建直接失败并打印 `lock_runtime.py` 生成命令，不会临时现算依赖。`release` job 只在 tag 或 `workflow_dispatch` 时运行。
 - 发布：`release` job 作为唯一发布者（`concurrency` 组 `plugin-release-publish` 串行执行，避免并发上传互相覆盖），把各目标分片下载后用 `--merge` 合并，再统一上传 Release：
   - 打 `<插件名>-v<版本>` tag 时：校验 tag 与 `plugin-meta.json` 版本一致，给该 tag 的 Release 上传该插件**所有目标平台的 zip** 和 Claude 市场 zip。
   - 任何 tag 或 `workflow_dispatch` 时刷新滚动 Release `plugins-latest`：上传全部 zip（含各平台后缀包）与 `nopass-marketplace.json`，并**删除不在本次产物集合内的旧资产**（例如不带架构后缀的旧 fetch/git zip）。
-  - 更新 `dist-agent-plugins`（取各插件 `x86_64`/`any` 产物解包）与 `dist-claude-marketplace`（来自 x86_64 分片）两个分发分支；分支里的 `site-packages` 对应 x86_64/cp314，分架构完整产物以 `plugins-latest` 的 zip 与清单为准。
+  - 更新 `dist-agent-plugins`（按 release 主机架构取对应或 `any` 产物解包）与 `dist-claude-marketplace`（来自 x86_64 腿）两个分发分支；分发分支只承载单一架构的可读副本，分架构完整产物以 `plugins-latest` 的 zip 与清单为准。
 
 ## 安装
 
