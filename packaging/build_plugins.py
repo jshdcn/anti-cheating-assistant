@@ -6,6 +6,7 @@
   SKILL.md           Agent Skill 主文件（frontmatter name 必须等于插件名）
   references/ scripts/ assets/   随 skill 打包的内容
   assets/icon.png    插件图标（512×512）
+  bin/ lib/ NOTICE   可选：stdio MCP插件启动脚本、stdlib源码与上游声明
   assets.lock.json   可选：随包注入的外部产物锁（见下）
 
 外部产物：插件可以只锁上游产物、不把大体积内容存进本仓库。assets.lock.json 记录
@@ -23,7 +24,7 @@ skills/<name>/<dest>/，缓存落在 .cache/assets/。更新锁文件用 --updat
 
 用法：
   python3 packaging/build_plugins.py                # 构建（按锁文件拉取外部产物）
-  python3 packaging/build_plugins.py --check        # 构建并做 Agent Plugins schema 校验
+  python3 packaging/build_plugins.py --check        # 构建并做 Agent Plugins schema 校验（需系统包 python3-jsonschema）
   python3 packaging/build_plugins.py --offline      # 只用本地缓存，不联网
   python3 packaging/build_plugins.py --update-lock  # 把锁文件更新到上游最新产物
 """
@@ -56,7 +57,7 @@ CLAUDE_MARKETPLACE_NAME = "jshdcn-plugins"
 # 随 skill 一起打进插件包的内容（相对插件目录）
 SKILL_ITEMS = ("SKILL.md", "references", "scripts")
 # 随插件运行时一起打包的内容（相对插件目录）
-RUNTIME_ITEMS = ("bin", "site-packages", "licenses")
+RUNTIME_ITEMS = ("bin", "lib", "licenses", "LICENSE", "NOTICE")
 COPY_IGNORE = ("__pycache__", ".DS_Store", "*.pyc")
 NOPASS_MARKETPLACE_SCHEMA = "nopass-plugin-marketplace/1"
 LOCK_NAME = "assets.lock.json"
@@ -374,7 +375,7 @@ def prepare_skill(
 
 
 def prepare_runtime(plugin_dir: Path, dest_root: Path) -> None:
-    """复制插件自带运行时目录：启动脚本、vendor依赖和许可证。"""
+    """复制插件运行时内容：启动脚本、stdlib源码、许可证与声明。"""
     for item in RUNTIME_ITEMS:
         src = plugin_dir / item
         if not src.exists():
@@ -426,7 +427,8 @@ def build_agent_plugins(
     prepare_runtime(plugin_dir, out)
     (out / "assets").mkdir(parents=True, exist_ok=True)
     shutil.copy2(plugin_dir / "assets" / "icon.png", out / "assets" / "icon.png")
-    shutil.copy2(ROOT / "LICENSE", out / "LICENSE")
+    if not (out / "LICENSE").exists():
+        shutil.copy2(ROOT / "LICENSE", out / "LICENSE")
     return out
 
 
@@ -450,7 +452,8 @@ def build_claude_marketplace(plugins: list[tuple[dict, dict]], offline: bool) ->
         prepare_runtime(plugin_dir, plugin_dir_out)
         (plugin_dir_out / "assets").mkdir(parents=True, exist_ok=True)
         shutil.copy2(plugin_dir / "assets" / "icon.png", plugin_dir_out / "assets" / "icon.png")
-        shutil.copy2(ROOT / "LICENSE", plugin_dir_out / "LICENSE")
+        if not (plugin_dir_out / "LICENSE").exists():
+            shutil.copy2(ROOT / "LICENSE", plugin_dir_out / "LICENSE")
 
         owner = owner or meta["author"]
         entries.append(
@@ -494,7 +497,7 @@ def check_agent_plugins(plugins: list[tuple[dict, dict]]) -> None:
     try:
         import jsonschema
     except ImportError:
-        fail("--check 需要 jsonschema：python3 -m pip install jsonschema")
+        fail("--check 需要系统包 python3-jsonschema：apt install python3-jsonschema")
 
     def fetch(url: str) -> dict:
         last: Exception | None = None
