@@ -168,5 +168,18 @@ class MergeFragmentsTests(unittest.TestCase):
             bp.merge_fragments(roots, self.base / "merged", plugins_root=self.plugins_root)
 
 
+class CrossTargetBuildTests(unittest.TestCase):
+    def test_cross_target_build_refused(self) -> None:
+        """非本机目标一律拒绝打包，不产出任何分片。"""
+        other_arch = "aarch64" if rt.host_arch() != "aarch64" else "x86_64"
+        with tempfile.TemporaryDirectory() as d:
+            dist = Path(d) / "dist"
+            with self.assertRaises(SystemExit) as ctx:
+                bp.build_target(other_arch, rt.host_py_version(), offline=True,
+                                check=False, with_claude=False, dist_dir=dist)
+            self.assertIn("拒绝在", str(ctx.exception))
+            self.assertFalse(dist.exists(), "被拒绝时不应残留产物目录")
+
+
 if __name__ == "__main__":
     unittest.main()

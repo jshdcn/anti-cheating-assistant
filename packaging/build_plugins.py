@@ -48,6 +48,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from check_site_packages import check_plugin_dir
 from runtime_target import (
     find_lock_targets,
     host_arch,
@@ -629,8 +630,16 @@ def build_target(
     global DIST
     old_dist = DIST
     DIST = dist_dir
+    done = False
     try:
         target = (arch, py_version)
+        host = (host_arch(), host_py_version())
+        if target != host:
+            fail(
+                f"拒绝在 {target_id(*host)} 机器上构建 {target_id(arch, py_version)} 分片："
+                "分片必须在目标原生环境构建并逐个加载 .so，跨平台只能生成锁"
+                "（packaging/lock_runtime.py），不能跨目标打包"
+            )
         plugins = load_plugins()
         validate_tag(plugins)
 
@@ -645,6 +654,8 @@ def build_target(
             plugin_dir = PLUGINS_DIR / name
             has_runtime = check_runtime_for_target(plugin_dir, target)
             ap_dir = build_agent_plugins(plugin_dir, meta, version, skill["name"], offline, target)
+            # 版本/平台校验不通过就到此为止：直接拒绝打包，不留任何产物
+            check_plugin_dir(str(ap_dir))
             if has_runtime:
                 zip_name = f"{name}-agent-plugins-{version}-{arch}-{py_tag(py_version)}.zip"
                 art_meta = {
@@ -699,8 +710,12 @@ def build_target(
         for item in frag_plugins:
             a = item["artifact"]
             print(f"[build-plugins] {item['name']} {item['version']} -> {a['asset']} ({a['arch']}, py={a['python']})")
+        done = True
         return frag_path
     finally:
+        if not done:
+            shutil.rmtree(DIST, ignore_errors=True)
+            print("[build-plugins] 构建中止，已清空本次产物目录")
         DIST = old_dist
 
 
@@ -854,7 +869,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", default=None,
                     help="构建目标 <arch>-cp<py>（默认当前机器架构 + 当前Python版本）")
-    ap.add_argument("--check", action="store_true", help="构建后做 Agent Plugins schema 校验（需 jsonschema）")
+    ap.add_argument("--check", dest="check", action="store_true", default=True,
+                    help="构建后做 Agent Plugins schema 校验（默认开启，需 jsonschema）")
+    ap.add_argument("--no-check", dest="check", action="store_false",
+                    help="跳过 schema 校验（不推荐，版本/结构不符的包会被放过）")
     ap.add_argument("--with-claude", action="store_true", help="同时构建 Claude 市场目录与 zip")
     ap.add_argument("--offline", action="store_true", help="只使用本地缓存，不联网下载外部产物")
     ap.add_argument("--update-lock", action="store_true", help="把插件的 assets.lock.json 更新到上游最新产物")
