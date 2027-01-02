@@ -2,8 +2,8 @@
   "platform": {
     "os": "linux",
     "arch": "x86_64",
-    "python": "3.12",
-    "abi": "cp312"
+    "python": "3.14",
+    "abi": "cp314"
   },
   "upstream": {
     "package": "mcp-server-git",
@@ -28,9 +28,9 @@
       "size": 70706
     },
     {
-      "filename": "cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "sha256": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf",
-      "size": 221822
+      "filename": "cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "sha256": "b0431303acaea1089ad4b3e9ce4e6518193def1118d4073ca848635ee4ea2e96",
+      "size": 221525
     },
     {
       "filename": "click-8.5.1-py3-none-any.whl",
@@ -103,9 +103,9 @@
       "size": 66146
     },
     {
-      "filename": "pycparser-3.12-py3-none-any.whl",
-      "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
-      "size": 62600
+      "filename": "pycparser-3.13-py3-none-any.whl",
+      "sha256": "45f3f62c019d9db141bffdf06f487b8c9407ba655e03e2718ef4e7f9b53b71d0",
+      "size": 64215
     },
     {
       "filename": "pydantic-2.14.4-py3-none-any.whl",
@@ -113,9 +113,9 @@
       "size": 494865
     },
     {
-      "filename": "pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "sha256": "470bbc2495367f60d3ca849a8039e4c164701d10637e7743f4427d92651bdb6d",
-      "size": 2264846
+      "filename": "pydantic_core-2.50.5-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "sha256": "88b543705849d0c59343f97c38296dbf59eb7b3c9565bd4fe1ed638ba38da5ed",
+      "size": 2269323
     },
     {
       "filename": "pyjwt-2.15.1-py3-none-any.whl",
@@ -133,9 +133,9 @@
       "size": 26766
     },
     {
-      "filename": "rpds_py-2026.12.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
-      "sha256": "766949b55603920e450a9f38025af80cedd35d0af0237162067d929efa82aa9f",
-      "size": 370768
+      "filename": "rpds_py-2026.12.2-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "sha256": "94f02e36e78c3da7d0b2121d5ceb98602c459f3ff73da535482ebf8d1579b60b",
+      "size": 371393
     },
     {
       "filename": "smmap-5.0.3-py3-none-any.whl",
