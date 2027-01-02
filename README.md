@@ -94,11 +94,15 @@ git diff plugins/*/assets.lock.json
 - `dist/claude-marketplace/`：Claude Code 插件市场目录（含全部插件）
 - `dist/<插件名>-agent-plugins-<版本>.zip`：各插件的 Agent Plugins 压缩包
 - `dist/nopass-agent-plugins-claude-marketplace.zip`：Claude Code 市场压缩包
+- `dist/nopass-marketplace/.nopass-plugin/marketplace.json`：本仓库自己的插件清单（与 `.claude-plugin` 同构），条目指向 Agent Plugins 包：`name`、`version`、`asset`、`bytes`、`sha256`
 
-打 `<插件名>-v<版本>` tag 时，CI 校验 tag 与 `plugin-meta.json` 的 `version` 一致，上传该插件的 Agent Plugins 压缩包和市场压缩包，并更新两个分发分支：
+两份清单各管一边：`.claude-plugin/marketplace.json`描述 Claude 目录（`.claude-plugin/`、`.mcp.json`），给 Claude Code 用，保持原样；`.nopass-plugin/marketplace.json`描述 Agent Plugins 包（`plugin.json`、`mcp.json`），多带`version`、`asset`与`sha256`，**NoPass Agent 只认这一份**。
+
+打 `<插件名>-v<版本>` tag 时，CI 校验 tag 与 `plugin-meta.json` 的 `version` 一致，上传该插件的 Agent Plugins 压缩包和市场压缩包，并更新两个分发分支、刷新滚动 Release`plugins-latest`（全部 zip + `nopass-marketplace.json`）：
 
 - `dist-agent-plugins`：按插件名分目录，各目录即一个插件包内容
 - `dist-claude-marketplace`：Claude Code 市场目录
+- `plugins-latest`：永远对应当前 main 构建出的完整插件集合，下游按`nopass-marketplace.json`取插件、版本与zip摘要
 
 ## 安装
 
@@ -108,7 +112,7 @@ git diff plugins/*/assets.lock.json
 
 ### NoPass Agent
 
-由 NoPass Agent 仓库的 `packaging/plugins.json` 锁定本仓库 Release 资产并构建插件 deb，详见 NoPass Agent 文档。
+NoPass Agent 仓库不写死插件版本：它的`packaging/plugins-source.json`只指到本仓库的`plugins-latest`，打包时读这里的`nopass-marketplace.json`决定打哪些插件、哪个版本，并按其中每条记录的`sha256`校验 zip，详见 NoPass Agent 文档。
 
 ### Claude Code
 

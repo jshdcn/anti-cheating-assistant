@@ -54,7 +54,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: plugin-packages
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/nopass-marketplace/.nopass-plugin/marketplace.json
           if-no-files-found: error
 
       - name: 发布 Release（仅 tag）
@@ -70,6 +72,27 @@ jobs:
           test -f "$asset"
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --generate-notes --title "$tag"
           gh release upload "$tag" "$asset" dist/nopass-agent-plugins-claude-marketplace.zip --clobber
+
+      - name: 刷新市场清单发布（仅 tag）
+        # plugins-latest 是滚动Release：永远承载"当前main构建出的全部插件zip +
+        # nopass-marketplace.json"。插件集合、版本与zip摘要都只以这份清单为准，
+        # 下游打包按它取插件，不在下游仓库写死。
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=plugins-latest
+          cp dist/nopass-marketplace/.nopass-plugin/marketplace.json \
+             ./nopass-marketplace.json
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "rolling release $tag 已存在，刷新资产"
+          else
+            gh release create "$tag" --title "插件最新构建" \
+              --notes "由 build-plugins 自动生成：全部插件zip与nopass-marketplace.json（插件集合、版本、zip与sha256）。下游打包按这份清单取插件。"
+          fi
+          gh release upload "$tag" dist/*.zip nopass-marketplace.json --clobber
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[].name'
 
       - name: 更新分发分支（仅 tag）
         if: startsWith(github.ref, 'refs/tags/')
